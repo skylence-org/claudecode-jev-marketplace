@@ -44,8 +44,9 @@
 #
 # LAUNCH BUDGET (0.1.11): herdr types `claude <args> '<pointer>'` into the pane
 # shell (by reading herdr's `agent start` help: "pane must be at its shell
-# prompt"), and the macOS tty input limit is 1024 bytes: a probe that typed
-# 1023 bytes + newline into a pty delivered nothing (executed 2026-11-30).
+# prompt"), and the macOS tty input limit is 1024 bytes: a pty probe (executed
+# 2026-11-30) delivered a typed 1023-byte line plus its newline, and nothing at
+# all for 1024, 1025 or 1100 bytes plus newline.
 # Live, the ~1070-byte replacer line truncated at ~1058 with its quote
 # unclosed, identically on every attempt (lore 565), so claude never started
 # (`timed out waiting for agent startup`). Pointers name the board command
@@ -105,7 +106,11 @@
 # one L11 exception besides esc, chosen from the frame: `enter` ONLY while the
 # frame shows "❯ ... Yes, I trust this folder"; while "❯ ... No, exit" is
 # selected, the key that moves toward Yes (`up` when Yes is listed above No,
-# else `down`), retried ONCE when the selection does not move; no key at all
+# else `down`), and when the selection does not move, ONE retry with the
+# opposite key (it covers a lost key, an unsupported key name, and a list that
+# wraps; `up` as a herdr key name is by reading, `down` was used live); no key
+# at all while neither line shows as selected. At most two moves. Reports
+# trust=accepted
 # while neither line shows as selected. Reports trust=accepted
 # (trust=unconfirmed: nothing was confirmed, enter never sent).
 # The default pointer carries the exact board command for the lane
@@ -673,7 +678,11 @@ if ! $HERDR agent wait "$NAME" --until working --timeout 15000 >/dev/null 2>&1; 
               ;;
             no)
               [ "$moves" -lt 2 ] || { TRUST="unconfirmed"; break; }
-              $HERDR agent send-keys "$NAME" "$(trust_key "$frame")" >/dev/null 2>&1 || true
+              key=$(trust_key "$frame")
+              # The retry flips the key: a lost or unsupported key, or a list
+              # that wraps, still reaches Yes, and enter still needs ❯ Yes.
+              if [ "$moves" -eq 1 ]; then case "$key" in up) key=down ;; *) key=up ;; esac; fi
+              $HERDR agent send-keys "$NAME" "$key" >/dev/null 2>&1 || true
               moves=$((moves + 1))
               # The TUI repaints after the key: poll up to ~3 s for the move.
               i=0
