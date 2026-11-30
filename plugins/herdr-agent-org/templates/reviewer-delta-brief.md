@@ -32,6 +32,7 @@ TARGETING, in this order:
 (c) tests: reproduce the worker's mutations (revert each fix line on an archive copy and confirm its test goes red), then add two mutations of your own the tests should catch, and report which went red;
 (d) docs and the PR body against the code: every claim the delta adds to a README, SKILL, comment or PR body matches the code it describes.
 PROBE THE REAL ENTRY POINT: when the reviewed code has a real entry point that runs without external services, at least one end-to-end probe through it is expected. Mutations and probes stay outside the repo tree, on an archive copy (`git archive <to> | tar -x -C /tmp/<slug>_probe`), so read-only still holds.
+EVIDENCE LABELS: every "goes red", "passes", or "fixed" claim in your report is EXECUTED (command and result in the report) or labelled `(by reading, unrun)`; a reviewer's unrun claim is as unverified as a worker's (rev-i1163 I2 measured green the mutations a [DONE] called red).
 
 VERDICT, forced, exactly one: `READY: yes` | `READY: with-fixes` | `READY: no`, plus a two-line reason. No verdict means the review is not done.
 
