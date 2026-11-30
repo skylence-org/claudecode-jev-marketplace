@@ -198,6 +198,16 @@ S=$(startline)
 if [ $RC -eq 0 ] && printf '%s' "$OUT" | jq -e --argjson m "$MAX" '.pointer_filed == true and .launch_bytes <= $m' >/dev/null && printf '%s' "$S" | grep -qF 'newest [POINTER] comment' && sh "$PLUGIN/scripts/board" get lane-a | grep -F '**[POINTER]** you own todo lane-a.' | grep -qF 'relay_send to="orch-x"'; then ok "over budget: the full pointer filed as **[POINTER]**, a short one launched"; else bad "budget file" "max=$MAX rc=$RC out=$OUT err=$ERR start=$S"; fi
 DISPATCH_LAUNCH_MAX=300 dw --name lane-a --no-gauge --prompt "$(printf 'x%.0s' $(seq 1 400))" -- --permission-mode bypassPermissions
 [ $RC -eq 2 ] && printf '%s' "$ERR" | grep -q 'over the 300-byte budget' && ! grep -q 'pane split' "$HERDR_STUB_LOG" && ok "over-budget --prompt with no todo to file on: refused before any split" || bad "budget prompt" "rc=$RC err=$ERR"
+# Review M6: the typed line herdr 0.7.5 put into a probe pane's shell for this
+# pointer and these args, captured live 2026-11-30 through zsh preexec
+# (/tmp/org-doctrine-0-1-11_m6/probe.sh, a fake claude first on PATH): 173 bytes.
+TYPED=$(cat <<'EOF'
+claude --model sonnet --effort medium --permission-mode bypassPermissions 'you own todo m6-probe-lane. It'\''s a probe: "quoted" $HOME & | ; chars, board get m6-probe-lane.'
+EOF
+)
+dw --name lane-a --no-gauge --prompt 'you own todo m6-probe-lane. It'"'"'s a probe: "quoted" $HOME & | ; chars, board get m6-probe-lane.' -- --model sonnet --effort medium --permission-mode bypassPermissions
+tb=$(printf '%s' "$TYPED" | wc -c | tr -d ' ')
+[ $RC -eq 0 ] && [ "$tb" = 173 ] && printf '%s' "$OUT" | jq -e --argjson t "$tb" '.launch_bytes == $t' >/dev/null && ok "launch_len equals the live-captured herdr typed line (173 bytes, review M6)" || bad "typed line pin" "rc=$RC tb=$tb out=$OUT"
 np=$(sh "$PLUGIN/scripts/board" get lane-a | grep -c 'POINTER\]')
 DISPATCH_LAUNCH_MAX=300 dw --name lane-a --todo lane-a --no-gauge --prompt "$(printf 'x%.0s' $(seq 1 400))" -- --permission-mode bypassPermissions
 [ $RC -eq 2 ] && printf '%s' "$ERR" | grep -q 'custom --prompt over budget is refused' && ! grep -q 'pane split' "$HERDR_STUB_LOG" && [ "$(sh "$PLUGIN/scripts/board" get lane-a | grep -c 'POINTER\]')" = "$np" ] && ok "over-budget custom --prompt WITH a todo: refused, nothing filed as [POINTER] (review M3)" || bad "budget prompt todo" "rc=$RC err=$ERR"

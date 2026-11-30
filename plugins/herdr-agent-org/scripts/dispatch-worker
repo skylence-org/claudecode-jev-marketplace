@@ -46,16 +46,20 @@
 # brief" (relay 2079 went to a native session name and sat unread ~1h).
 #
 # LAUNCH BUDGET (0.1.11): herdr types `claude <args> '<pointer>'` into the pane
-# shell (by reading herdr's `agent start` help: "pane must be at its shell
-# prompt"), and the macOS tty input limit is 1024 bytes: a pty probe (executed
-# 2026-11-30) delivered a typed 1023-byte line plus its newline, and nothing at
-# all for 1024, 1025 or 1100 bytes plus newline.
+# shell: bare `claude`, the plain args as given, the pointer single-quoted
+# with each ' as '\'' (captured live 2026-11-30, herdr 0.7.5, through zsh
+# preexec in a probe pane: 173 bytes, equal to launch_len; pinned in
+# tests/jev/dispatch.test.sh, review M6), and the macOS tty input limit is
+# 1024 bytes: a pty probe (executed 2026-11-30) delivered a typed 1023-byte
+# line plus its newline, and nothing at all for 1024, 1025 or 1100 bytes plus
+# newline.
 # Live, the ~1070-byte replacer line truncated at ~1058 with its quote
 # unclosed, identically on every attempt (lore 565), so claude never started
 # (`timed out waiting for agent startup`). Pointers name the board command
-# once, and a launch line over $DISPATCH_LAUNCH_MAX bytes (default 900) files
-# the full pointer on the todo as a **[POINTER]** comment and launches a short
-# one that points at it; with no --todo it is refused. That budget is the
+# once, and a DEFAULT pointer whose launch line is over $DISPATCH_LAUNCH_MAX
+# bytes (default 900) is filed on the todo as a **[POINTER]** comment and a
+# short one that points at it is launched; a custom --prompt over budget, or
+# one with no --todo, is refused (exit 2, review M3). That budget is the
 # fix. A start that still times out closes its pane, files [INCIDENT] on the
 # todo, and is retried ONCE in a fresh split (transient timeouts only); a
 # failed start closes the pane it split, and so, best-effort, does an
@@ -434,8 +438,9 @@ fi
   exit 2
 }
 
-# LAUNCH BUDGET (header): estimate the line herdr types, `claude <args> '<pointer>'`,
-# with each ' in the pointer costing 3 more bytes as '\''.
+# LAUNCH BUDGET (header): the line herdr types, `claude <args> '<pointer>'`,
+# with each ' in the pointer costing 3 more bytes as '\'' (exact for plain
+# args; matches the live capture pinned in the test suite).
 launch_len() {
   q=$(printf '%s' "$1" | tr -cd "'" | wc -c | tr -d ' ')
   b=$(printf '%s %s' "$EXTRA_ARGS" "$1" | wc -c | tr -d ' ')
