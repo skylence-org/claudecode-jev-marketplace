@@ -4,7 +4,7 @@
 #
 # Usage:
 #   dispatch-worker --name NAME [--kind KIND] [--cwd PATH] [--direction right|down] \
-#                   [--todo SLUG] [--prompt TEXT] [--timeout MS] [--model M] \
+#                   [--todo SLUG] [--prompt TEXT] [--timeout MS] [--model M] [--relay-to ORCH] \
 #                   [--wake-target ORCH] [--beat-note TEXT] [--upgrade-reason TEXT] [--no-gauge] \
 #                   [--keep-tier TEXT] [--accept-trust] [--replacer [--bounce N]] [-- agent-args...]
 #   dispatch-worker --relaunch NAME [--model M] (--upgrade-reason TEXT | --keep-tier TEXT) \
@@ -19,14 +19,39 @@
 # orchestrator (rows of at most 2). An explicit --direction forces a legacy
 # split of the current pane and skips the layout logic.
 #
-# Lane kind is claude (L11). The doctrinal default model is filled in
-# when you did not pass one, so silence at dispatch cannot resolve to whatever
-# the box happens to be installed at (marketplace#32):
-#   no --model -> --model sonnet
+# Lane kind is claude (L11). The doctrinal defaults are filled in when you
+# did not pass them, so silence at dispatch cannot resolve to whatever the box
+# happens to be installed at (marketplace#32; 0.1.11: the box's settings.json
+# effortLevel and advisorModel leaked into lanes, [LAW-FRICTION: L17] on
+# i56-ra-channel):
+#   no --model  -> --model sonnet
+#   no --effort -> --effort medium (also when --reasoning-effort is absent)
+#   no --advisor -> the pane gets CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1, so a box
+#                   default advisorModel never reaches the lane (Claude Code has
+#                   no flag that turns the advisor OFF; --advisor <m> only turns
+#                   it on; the env var is undocumented, probed on 2.1.332)
 # Asking for anything above that default REQUIRES --upgrade-reason; the reason
 # is filed on the lane todo as [MODEL: ...] / [EFFORT: ...] per L17.
 # An --advisor <m> in the agent args is likewise above the default (none) and
 # requires --upgrade-reason; it is filed on the lane todo as [ADVISOR: ...].
+#
+# RELAY TARGET (0.1.11): the pointer names the exact relay_send `to=` for the
+# close-out, the orchestrator's HERDR agent name: --relay-to NAME, else
+# $HERDR_ORG_RELAY_TO, else the herdr agent in the caller's pane
+# ($HERDR_PANE_ID in `herdr agent list`), else --wake-target. Unresolved warns
+# on stderr and the pointer says "the orchestrator's herdr name from the brief"
+# (relay 2079 went to a native session name and sat unread ~1h).
+#
+# LAUNCH BUDGET (0.1.11): herdr types `claude <args> '<pointer>'` into the pane
+# shell, and a macOS tty in canonical mode (a shell still starting up) drops
+# the newline of any line of 1024 bytes or more, so the line shows and claude
+# never starts (`timed out waiting for agent startup`). Pointers name the
+# board command once, and a launch line over $DISPATCH_LAUNCH_MAX bytes
+# (default 900) files the full pointer on the todo as a **[POINTER]** comment
+# and launches a short one that points at it; with no --todo it is refused.
+# A start that still times out closes its pane, files [INCIDENT] on the todo,
+# and is retried ONCE in a fresh split; every failed start closes the pane it
+# split, so no bare shell with a typed pointer is left behind.
 #
 # TIER GAUGE (herdr-agent-org): with --todo, the brief is measured once by
 # scripts/tier-gauge (one Jev request: work tier, risk, brief-template lint)
@@ -72,9 +97,12 @@
 # safety check ... one you trust?" dialog (trust is per directory; a parent's
 # entry does not inherit). The summary then reports state=trust-prompt and
 # trust=prompt. --accept-trust answers it with content-free keys only, the
-# one L11 exception besides esc: `down` when "No, exit" is selected, then
-# `enter` ONLY once the frame shows "❯ ... Yes, I trust this folder", and
-# reports trust=accepted (trust=unconfirmed: nothing was confirmed).
+# one L11 exception besides esc, chosen from the frame: `enter` ONLY while the
+# frame shows "❯ ... Yes, I trust this folder"; while "❯ ... No, exit" is
+# selected, the key that moves toward Yes (`up` when Yes is listed above No,
+# else `down`), retried ONCE when the selection does not move; no key at all
+# while neither line shows as selected. Reports trust=accepted
+# (trust=unconfirmed: nothing was confirmed, enter never sent).
 # The default pointer carries the exact board command for the lane
 # (env HERDR_ORG_ROOT=<root> <abs>/board), so a worker's skyline-routed
 # shell, which has neither scripts/ on PATH nor HERDR_ORG_ROOT, can paste it.
@@ -120,6 +148,9 @@ REPLACER=0
 BOUNCE_N=""
 TIP=""
 TOP_MODEL=""
+RELAY_TO=""
+LAUNCH_MAX="${DISPATCH_LAUNCH_MAX:-900}"
+NO_ADVISOR=0
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 BOARD=""
 if command -v board >/dev/null 2>&1; then
@@ -155,6 +186,7 @@ while [ "$#" -gt 0 ]; do
     --model) TOP_MODEL=$2; shift 2 ;;
     --wake-target) WAKE_TARGET=$2; shift 2 ;;
     --beat-note) BEAT_NOTE=$2; shift 2 ;;
+    --relay-to) RELAY_TO=$2; shift 2 ;;
     --no-gauge) NO_GAUGE=1; shift ;;
     --accept-trust) ACCEPT_TRUST=1; shift ;;
     --replacer) REPLACER=1; shift ;;
@@ -267,6 +299,15 @@ case "$KIND" in
       EXTRA_ARGS="${EXTRA_ARGS:+$EXTRA_ARGS }--model sonnet"
       DEFAULTED="model=sonnet"
     fi
+    # The box's settings.json effortLevel is not the doctrine default (L17).
+    if [ -z "$EFFORT" ]; then
+      EFFORT=medium
+      EXTRA_ARGS="$EXTRA_ARGS --effort medium"
+      DEFAULTED="${DEFAULTED:+$DEFAULTED,}effort=medium"
+    fi
+    # No --advisor: the pane env turns the advisor tool off, so the box's
+    # advisorModel never reaches the lane (see the header).
+    [ -n "$ADVISOR" ] || { NO_ADVISOR=1; DEFAULTED="${DEFAULTED:+$DEFAULTED,}advisor=off"; }
     ;;
 esac
 
@@ -335,19 +376,68 @@ esac
   exit 1
 }
 
+# RELAY TARGET (W3): the exact relay_send `to=` for the close-out is the
+# orchestrator's HERDR agent name, never a native session name from a ping.
+if [ -z "$RELAY_TO" ]; then RELAY_TO="${HERDR_ORG_RELAY_TO:-}"; fi
+if [ -z "$RELAY_TO" ] && [ -n "${HERDR_PANE_ID:-}" ]; then
+  RELAY_TO=$($HERDR agent list 2>/dev/null | jq -r --arg p "$HERDR_PANE_ID" '.result.agents[]? | select(.pane_id==$p) | .name // empty' 2>/dev/null | head -1) || RELAY_TO=""
+fi
+[ -n "$RELAY_TO" ] || RELAY_TO="$WAKE_TARGET"
+if [ -n "$RELAY_TO" ]; then
+  RELAY_TXT="Close-out relay_send to=\"${RELAY_TO}\" (herdr name; never a native ping name)."
+else
+  echo "dispatch-worker: no relay target resolved (--relay-to, HERDR_ORG_RELAY_TO, this pane's herdr agent, --wake-target): the pointer cannot name the close-out relay_send to=; pass --relay-to <orchestrator herdr name>." >&2
+  RELAY_TXT="Close-out relay_send to= the orchestrator's herdr name from the brief, never a native ping name."
+fi
+
 # Plain text, never a leading slash: a send that STARTS with a slash command is
 # eaten by Claude's command palette and the task text is silently dropped.
 # BOARD_CMD works as typed in any shell and split on spaces as an argv array.
+# It appears ONCE per pointer: three copies put the replacer pointer over the
+# tty's 1024-byte line limit (LAUNCH BUDGET, header).
 BOARD_CMD="env HERDR_ORG_ROOT=$HERDR_ORG_ROOT $HERE/board"
+BOARD_USE="(minus get, that is your board command in every shell, skyline-routed too; comment ${TODO} \"...\" for milestones)"
+LEAD=""
 if [ -z "$PROMPT" ] && [ -n "$TODO" ] && [ "$REPLACER" -eq 1 ]; then
   case "$BOUNCE_N" in
     "") ROUND_TXT=""; READ_ORDER="and its comment trail, and continue the lane from its last milestone" ;;
     4) ROUND_TXT=", bounce 4 (escalation)"; READ_ORDER="starting from the latest [BOUNCE 4 / ESCALATION] comment and its DIGEST, and implement ONLY its FIXES" ;;
     *) ROUND_TXT=", bounce ${BOUNCE_N}/3"; READ_ORDER="starting from the latest [BOUNCE ${BOUNCE_N}/3] comment and its DIGEST, and implement ONLY its FIXES" ;;
   esac
-  PROMPT="you are the REPLACER for todo ${TODO}${ROUND_TXT}: the previous worker is gone, the lane tree (your cwd) holds its committed work at tip ${TIP}. Your board command, exact for every shell including skyline-routed ones (paste it whole): ${BOARD_CMD}. Invoke the herdr-agent-org replacer skill (herdr-replacer), then read the board brief (${BOARD_CMD} get ${TODO}) ${READ_ORDER}. Report milestones with ${BOARD_CMD} comment ${TODO} \"...\" and close out with [DONE] plus the relay doorbell to the orchestrator."
+  LEAD="you are the REPLACER for todo ${TODO}${ROUND_TXT}: the previous worker is gone, your cwd (the lane tree) holds its committed work at tip ${TIP}. Invoke the herdr-agent-org replacer skill (herdr-replacer) first."
+  PROMPT="${LEAD} Then read the brief, ${BOARD_CMD} get ${TODO} ${BOARD_USE}, ${READ_ORDER}. ${RELAY_TXT}"
 elif [ -z "$PROMPT" ] && [ -n "$TODO" ]; then
-  PROMPT="you own todo ${TODO}. Your board command, exact for every shell including skyline-routed ones (paste it whole): ${BOARD_CMD}. Read the board brief (${BOARD_CMD} get ${TODO}), then invoke the herdr-worker skill and implement it. Report milestones with ${BOARD_CMD} comment ${TODO} \"...\"."
+  LEAD="you own todo ${TODO}."
+  PROMPT="${LEAD} Read the brief, ${BOARD_CMD} get ${TODO} ${BOARD_USE}, then invoke the herdr-worker skill and implement it. ${RELAY_TXT}"
+fi
+[ -n "$PROMPT" ] || {
+  echo "dispatch-worker: --prompt or --todo required" >&2
+  exit 2
+}
+
+# LAUNCH BUDGET (header): estimate the line herdr types, `claude <args> '<pointer>'`,
+# with each ' in the pointer costing 3 more bytes as '\''.
+launch_len() {
+  q=$(printf '%s' "$1" | tr -cd "'" | wc -c | tr -d ' ')
+  echo $(( 7 + ${#EXTRA_ARGS} + 1 + ${#1} + 2 + 3 * q ))
+}
+POINTER_FILED=0
+if [ "$(launch_len "$PROMPT")" -gt "$LAUNCH_MAX" ]; then
+  [ -n "$TODO" ] && [ -n "$BOARD" ] && [ -n "$LEAD" ] || {
+    echo "dispatch-worker: the launch line would be $(launch_len "$PROMPT") bytes, over the ${LAUNCH_MAX}-byte budget (a tty drops the Enter of a 1024-byte line, so claude never starts); shorten --prompt and put the detail on the board." >&2
+    exit 2
+  }
+  FULL_PROMPT=$PROMPT
+  PROMPT="${LEAD} Your full pointer is the newest [POINTER] comment in: ${BOARD_CMD} get ${TODO}"
+  if [ "$(launch_len "$PROMPT")" -gt "$LAUNCH_MAX" ]; then
+    echo "dispatch-worker: even the short pointer is $(launch_len "$PROMPT") bytes, over the ${LAUNCH_MAX}-byte budget: the board command path is too long; shorten HERDR_ORG_ROOT or the plugin path." >&2
+    exit 2
+  fi
+  printf '**[POINTER]** %s\n' "$FULL_PROMPT" | "$BOARD" comment "$TODO" --stdin >/dev/null 2>&1 || {
+    echo "dispatch-worker: could not file the [POINTER] comment on $TODO; refusing to launch a pointer that points at nothing." >&2
+    exit 1
+  }
+  POINTER_FILED=1
 fi
 [ -n "$PROMPT" ] || {
   echo "dispatch-worker: --prompt or --todo required" >&2
@@ -423,48 +513,82 @@ elif [ -n "${PWD:-}" ]; then
 fi
 set -- "$@" --env "HERDR_ORG_ROOT=$HERDR_ORG_ROOT"
 set -- "$@" --env "PATH=$PATH"
-split_json=$($HERDR "$@") || split_json=""
-pane_id=$(printf '%s\n' "$split_json" | jq -r '.result.pane.pane_id // empty' 2>/dev/null) || pane_id=""
-[ -n "$pane_id" ] || {
-  [ -n "$OLD_PANE" ] && relaunch_failed "herdr pane split failed"
-  echo "dispatch-worker: failed to parse pane_id from:" >&2
-  printf '%s\n' "$split_json" >&2
-  exit 1
-}
+[ "$NO_ADVISOR" -eq 1 ] && set -- "$@" --env "CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1"
 
-# A freshly split pane's shell needs a beat before `agent start` accepts it
-# (agent_pane_busy: "not an available shell"; hit live 2026-07-28). Retry with
-# a short backoff instead of racing the shell prompt.
-tries=0
+# Every failed or interrupted start closes the pane it split: a bare shell
+# holding a typed pointer is a stray nobody owns (peer orch-bench-m3 inbox
+# 2026-11-30, lesson 4). The trap is disarmed once the agent started.
+pane_id=""
+STARTED=0
+close_split() {
+  if [ "$STARTED" -eq 0 ] && [ -n "$pane_id" ]; then $HERDR pane close "$pane_id" >/dev/null 2>&1 || true; fi
+  pane_id=""
+}
+trap close_split EXIT
+trap 'exit 130' INT TERM
+
+ATTEMPT=1
 while :; do
-  # The pointer rides the launch arguments: `claude "prompt"` starts the TUI
-  # with the prompt auto-submitted as the first message (documented CLI
-  # behavior), so nothing is typed into the composer (L11).
-  if [ -n "$EXTRA_ARGS" ]; then
-    # shellcheck disable=SC2086
-    start_out=$($HERDR agent start "$NAME" --kind "$KIND" --pane "$pane_id" --timeout "$TIMEOUT" -- $EXTRA_ARGS "$PROMPT" 2>&1) && break
-  else
-    start_out=$($HERDR agent start "$NAME" --kind "$KIND" --pane "$pane_id" --timeout "$TIMEOUT" -- "$PROMPT" 2>&1) && break
-  fi
-  # Only the fresh-pane readiness race is worth retrying; every other failure
-  # is deterministic, and retrying it 10x buries the real error herdr already
-  # reported cleanly (marketplace#128).
+  split_json=$($HERDR "$@") || split_json=""
+  pane_id=$(printf '%s\n' "$split_json" | jq -r '.result.pane.pane_id // empty' 2>/dev/null) || pane_id=""
+  [ -n "$pane_id" ] || {
+    [ -n "$OLD_PANE" ] && relaunch_failed "herdr pane split failed"
+    echo "dispatch-worker: failed to parse pane_id from:" >&2
+    printf '%s\n' "$split_json" >&2
+    exit 1
+  }
+
+  # A freshly split pane's shell needs a beat before `agent start` accepts it
+  # (agent_pane_busy: "not an available shell"; hit live 2026-07-28). Retry with
+  # a short backoff instead of racing the shell prompt.
+  tries=0
+  while :; do
+    # The pointer rides the launch arguments: `claude "prompt"` starts the TUI
+    # with the prompt auto-submitted as the first message (documented CLI
+    # behavior), so nothing is typed into the composer (L11).
+    start_rc=0
+    if [ -n "$EXTRA_ARGS" ]; then
+      # shellcheck disable=SC2086
+      start_out=$($HERDR agent start "$NAME" --kind "$KIND" --pane "$pane_id" --timeout "$TIMEOUT" -- $EXTRA_ARGS "$PROMPT" 2>&1) || start_rc=$?
+    else
+      start_out=$($HERDR agent start "$NAME" --kind "$KIND" --pane "$pane_id" --timeout "$TIMEOUT" -- "$PROMPT" 2>&1) || start_rc=$?
+    fi
+    [ "$start_rc" -eq 0 ] && break
+    # Only the fresh-pane readiness race is retried here; every other failure
+    # is deterministic, and retrying it 10x buries the real error herdr already
+    # reported cleanly (marketplace#128).
+    case "$start_out" in
+      *agent_pane_busy*|*"not an available shell"*) ;;
+      *) break ;;
+    esac
+    tries=$((tries + 1))
+    [ "$tries" -lt 10 ] || break
+    sleep 1
+  done
+  [ "$start_rc" -eq 0 ] && break
+  # A startup timeout (`timed out waiting for agent startup`: the typed line
+  # never submitted) gets ONE fresh split, with the incident on the board.
   case "$start_out" in
-    *agent_pane_busy*|*"not an available shell"*) ;;
-    *)
-      [ -n "$OLD_PANE" ] && relaunch_failed "agent start failed on pane $pane_id"
-      echo "dispatch-worker: agent start failed on pane $pane_id: $start_out" >&2
-      exit 1
+    *"timed out"*|*timeout*)
+      if [ "$ATTEMPT" -eq 1 ]; then
+        echo "dispatch-worker: agent start timed out on pane $pane_id; closing it and retrying ONCE in a fresh split: $start_out" >&2
+        if [ -n "$TODO" ] && [ -n "$BOARD" ]; then
+          "$BOARD" comment "$TODO" "**[INCIDENT]** dispatch-worker: agent start timed out on pane $pane_id (launch line $(launch_len "$PROMPT") bytes, budget $LAUNCH_MAX): $(printf '%s' "$start_out" | tr '\n' ' ' | cut -c1-200); pane closed, retrying once in a fresh split" >/dev/null 2>&1 || true
+        fi
+        close_split
+        ATTEMPT=2
+        continue
+      fi
       ;;
   esac
-  tries=$((tries + 1))
-  if [ "$tries" -ge 10 ]; then
-    [ -n "$OLD_PANE" ] && relaunch_failed "agent start failed after $tries tries on pane $pane_id"
-    echo "dispatch-worker: agent start failed after $tries tries on pane $pane_id: $start_out" >&2
-    exit 1
-  fi
-  sleep 1
+  how="agent start failed on pane $pane_id"
+  [ "$tries" -ge 10 ] && how="agent start failed after $tries tries on pane $pane_id"
+  [ "$ATTEMPT" -eq 2 ] && how="$how (second attempt)"
+  [ -n "$OLD_PANE" ] && relaunch_failed "$how"
+  echo "dispatch-worker: $how: $start_out (pane closed)" >&2
+  exit 1
 done
+STARTED=1
 
 # Lane marker (org-stop-gate.sh): org-lane-mark.sh sees only a dispatch typed
 # into the tool call, never one run from inside a script, so record the lane
@@ -501,7 +625,18 @@ fi
 SUBMIT="launch-arg"
 TRUST="none"
 read_frame() { $HERDR agent read "$NAME" --source visible --lines 40 --format text 2>/dev/null || true; }
-trust_yes() { printf '%s\n' "$1" | grep -q '❯.*Yes, I trust this folder'; }
+# Which trust option the frame shows as selected: yes | no | none.
+trust_sel() {
+  if printf '%s\n' "$1" | grep -q '❯.*Yes, I trust this folder'; then echo yes
+  elif printf '%s\n' "$1" | grep -q '❯.*No, exit'; then echo no
+  else echo none; fi
+}
+# The key that moves a selected No toward Yes: up when Yes is listed above No.
+trust_key() {
+  y=$(printf '%s\n' "$1" | grep -n 'Yes, I trust this folder' | head -1 | cut -d: -f1)
+  n=$(printf '%s\n' "$1" | grep -n 'No, exit' | head -1 | cut -d: -f1)
+  if [ -n "$y" ] && [ -n "$n" ] && [ "$y" -lt "$n" ]; then echo up; else echo down; fi
+}
 if ! $HERDR agent wait "$NAME" --until working --timeout 15000 >/dev/null 2>&1; then
   SUBMIT="launch-arg-unconfirmed"
   frame=$(read_frame)
@@ -509,23 +644,33 @@ if ! $HERDR agent wait "$NAME" --until working --timeout 15000 >/dev/null 2>&1; 
     *"trust this folder"*|*"one you trust"*)
       TRUST="prompt"
       if [ "$ACCEPT_TRUST" -eq 1 ]; then
-        if ! trust_yes "$frame"; then
-          $HERDR agent send-keys "$NAME" down >/dev/null 2>&1 || true
-          # The TUI repaints after the key: poll the frame for up to ~3 s.
+        # The key comes from the frame (mark 589: the option order and the
+        # preselected row are not stable; i1171-doctor-sky 2026-11-30 was left
+        # on `No, exit`): enter only on a selected Yes, a move only from a
+        # selected No, at most two moves, never a key while nothing shows.
+        moves=0
+        while :; do
+          sel=$(trust_sel "$frame")
           i=0
-          while [ "$i" -lt 6 ]; do
-            frame=$(read_frame)
-            trust_yes "$frame" && break
-            sleep 0.5; i=$((i + 1))
-          done
-        fi
-        if trust_yes "$frame"; then
-          $HERDR agent send-keys "$NAME" enter >/dev/null 2>&1 || true
-          TRUST="accepted"
-          $HERDR agent wait "$NAME" --until working --timeout 15000 >/dev/null 2>&1 && SUBMIT="launch-arg"
-        else
-          TRUST="unconfirmed"
-        fi
+          while [ "$sel" = none ] && [ "$i" -lt 6 ]; do sleep 0.5; frame=$(read_frame); sel=$(trust_sel "$frame"); i=$((i + 1)); done
+          case "$sel" in
+            yes)
+              $HERDR agent send-keys "$NAME" enter >/dev/null 2>&1 || true
+              TRUST="accepted"
+              $HERDR agent wait "$NAME" --until working --timeout 15000 >/dev/null 2>&1 && SUBMIT="launch-arg"
+              break
+              ;;
+            no)
+              [ "$moves" -lt 2 ] || { TRUST="unconfirmed"; break; }
+              $HERDR agent send-keys "$NAME" "$(trust_key "$frame")" >/dev/null 2>&1 || true
+              moves=$((moves + 1))
+              # The TUI repaints after the key: poll up to ~3 s for the move.
+              i=0
+              while [ "$i" -lt 6 ]; do sleep 0.5; frame=$(read_frame); [ "$(trust_sel "$frame")" = no ] || break; i=$((i + 1)); done
+              ;;
+            *) TRUST="unconfirmed"; break ;;
+          esac
+        done
       fi
       ;;
   esac
@@ -541,7 +686,7 @@ case "$TRUST" in
     ;;
   unconfirmed)
     state="trust-prompt"
-    echo "dispatch-worker: --accept-trust sent down but the frame never showed the selected \"Yes, I trust this folder\" line, so enter was NOT sent; read the pane (herdr agent read $NAME --source visible)." >&2
+    echo "dispatch-worker: --accept-trust: after ${moves:-0} move key(s) the frame never showed the selected \"Yes, I trust this folder\" line, so enter was NOT sent; read the pane (herdr agent read $NAME --source visible)." >&2
     ;;
 esac
 
@@ -555,7 +700,7 @@ if [ -n "$TODO" ] && [ -n "$BOARD" ]; then
   [ -n "$GAUGE" ] && { "$BOARD" comment "$TODO" "**[$GAUGE]** at dispatch of $NAME" >/dev/null || true; }
 fi
 
-printf '{"agent":%s,"pane_id":%s,"kind":%s,"todo":%s,"state":%s,"model":%s,"effort":%s,"advisor":%s,"defaulted":%s,"upgrade":%s,"gauge":%s,"waker":%s,"submit":%s,"trust":%s,"relaunched_from":%s,"replacer":%s,"tip":%s,"bounce":%s}\n' \
+printf '{"agent":%s,"pane_id":%s,"kind":%s,"todo":%s,"state":%s,"model":%s,"effort":%s,"advisor":%s,"defaulted":%s,"upgrade":%s,"gauge":%s,"waker":%s,"submit":%s,"trust":%s,"relaunched_from":%s,"replacer":%s,"tip":%s,"bounce":%s,"relay_to":%s,"advisor_off":%s,"pointer_filed":%s,"launch_bytes":%s,"start_attempts":%s}\n' \
   "$(printf '%s' "$NAME" | jq -Rs .)" \
   "$(printf '%s' "$pane_id" | jq -Rs .)" \
   "$(printf '%s' "$KIND" | jq -Rs .)" \
@@ -573,4 +718,9 @@ printf '{"agent":%s,"pane_id":%s,"kind":%s,"todo":%s,"state":%s,"model":%s,"effo
   "$(printf '%s' "$OLD_PANE" | jq -Rs .)" \
   "$([ "$REPLACER" -eq 1 ] && echo true || echo false)" \
   "$(printf '%s' "$TIP" | jq -Rs .)" \
-  "${BOUNCE_N:-null}"
+  "${BOUNCE_N:-null}" \
+  "$(printf '%s' "$RELAY_TO" | jq -Rs .)" \
+  "$([ "$NO_ADVISOR" -eq 1 ] && echo true || echo false)" \
+  "$([ "$POINTER_FILED" -eq 1 ] && echo true || echo false)" \
+  "$(launch_len "$PROMPT")" \
+  "$ATTEMPT"
