@@ -50,10 +50,39 @@ if [ "$WORKER" -eq 1 ]; then
   fi
 fi
 announced=0
+# Reclaim ONLY the lock instance that was judged dead or stale (#23). Between
+# reading a holder's pid and acting on it, that holder can release normally
+# and another waiter can take the slot with a fresh lock; a bare rm -rf then
+# deletes that live lock and two callers run at once. So the lock is renamed
+# aside atomically, the moved instance is re-checked (the same pid it was
+# judged by, and for a stale one still past the TTL), and a lock that turns
+# out live is put back. When it cannot be put back (the slot was taken again
+# meanwhile), this call stops loudly and never runs (exit 4). Same mkdir lock
+# and pid file as before, so skyline_run's lock_path still interoperates.
+reclaim() {
+  aside="$LOCK.reclaim.$$"
+  mv "$LOCK" "$aside" 2>/dev/null || return 0   # already gone: retry mkdir
+  [ -n "${BUILD_SLOT_TEST_PAUSE_AFTER_MOVE:-}" ] && sleep "$BUILD_SLOT_TEST_PAUSE_AFTER_MOVE"
+  apid=$(cat "$aside/pid" 2>/dev/null || true)
+  if [ "$apid" = "$2" ]; then
+    if [ "$1" = dead ]; then rm -rf "$aside"; return 0; fi
+    anow=$(date +%s); amt=$(stat -c %Y "$aside" 2>/dev/null || stat -f %m "$aside" 2>/dev/null || echo "$anow")
+    if [ $((anow - amt)) -gt "$STALE" ]; then rm -rf "$aside"; return 0; fi
+  fi
+  # A live lock was moved aside: put it back.
+  if [ ! -e "$LOCK" ] && mv "$aside" "$LOCK" 2>/dev/null && [ ! -e "$aside" ] && [ ! -e "$LOCK/$(basename "$aside")" ]; then
+    return 0
+  fi
+  echo "build-slot: reclaim race (#23): a LIVE lock (pid ${apid:-none}) was moved aside from $LOCK and could not be put back because the slot was taken again; NOT running. Inspect $aside (or $LOCK/$(basename "$aside")) and $LOCK by hand." >&2
+  exit 4
+}
 while ! mkdir "$LOCK" 2>/dev/null; do
   pid=$(cat "$LOCK/pid" 2>/dev/null || true)
+  # Test hook (#23): widen the read->reclaim window so a suite can pin the
+  # interleaving (tests/gate/build-slot-lock.test.sh). Unset: no pause.
+  [ -n "${BUILD_SLOT_TEST_PAUSE_AFTER_READ:-}" ] && sleep "$BUILD_SLOT_TEST_PAUSE_AFTER_READ"
   if [ -n "${pid:-}" ] && ! kill -0 "$pid" 2>/dev/null; then
-    rm -rf "$LOCK"   # owner died; reclaim
+    reclaim dead "$pid"   # owner died
     continue
   fi
   # GNU first: GNU `stat -f` is --file-system and SUCCEEDS with a multi-line
@@ -61,7 +90,7 @@ while ! mkdir "$LOCK" 2>/dev/null; do
   # age check below died on "Illegal number" (CI ubuntu, 2026-11-30).
   now=$(date +%s); mt=$(stat -c %Y "$LOCK" 2>/dev/null || stat -f %m "$LOCK" 2>/dev/null || echo "$now")
   if [ $((now - mt)) -gt "$STALE" ]; then
-    rm -rf "$LOCK"   # stale beyond TTL; reclaim
+    reclaim stale "${pid:-}"   # stale beyond TTL
     continue
   fi
   if [ "$announced" -eq 0 ]; then

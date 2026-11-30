@@ -48,6 +48,9 @@ jobs:
       - name: herdr-agent-org gauge suite
         run: bash plugins/herdr-agent-org/tests/jev/gauge.test.sh
 
+      - name: herdr-agent-org build-slot lock suite (reclaim race, #23)
+        run: bash plugins/herdr-agent-org/tests/gate/build-slot-lock.test.sh
+
       - name: herdr-agent-org dispatch-worker suite (stubbed herdr)
         run: bash plugins/herdr-agent-org/tests/jev/dispatch.test.sh
 
