@@ -16,6 +16,7 @@ jobs:
     name: shell suites (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false   # TEMPORARY (org-doctrine-0-1-11 bounce 2)
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
@@ -74,6 +75,10 @@ jobs:
         env:
           PS4: '+ $(date +%s.%N) $$ '
         run: BS_SH="sh -x" bash plugins/herdr-agent-org/tests/gate/build-slot.test.sh 2>&1 | tail -400 || true
+
+      - name: "DEBUG mkdir race replay (temporary)"
+        if: always()
+        run: bash tools/debug-mkdir-race.sh 2>&1 || true
 
       # macOS only, matching upstream: the judge-hook suite leans on BSD/GNU
       # fallbacks (stat -f vs -c, base64 -D vs -d) and is only ever verified on
