@@ -173,15 +173,18 @@ echo "--- relay target in the pointer (W3) ----------------------------------"
 dw --name lane-a --todo lane-a --no-gauge --relay-to orch-x -- --permission-mode bypassPermissions
 S=$(startline)
 [ $RC -eq 0 ] && printf '%s' "$S" | grep -qF 'relay_send to="orch-x"' && printf '%s' "$OUT" | jq -e '.relay_to == "orch-x"' >/dev/null && ok "--relay-to: the pointer names relay_send to=\"orch-x\"" || bad "relay-to" "rc=$RC start=$S"
-HERDR_STUB_AGENTS="{\"result\":{\"agents\":[{\"name\":\"orch-y\",\"pane_id\":\"$HERDR_PANE_ID\"}]}}" dw --name lane-a --todo lane-a --no-gauge -- --permission-mode bypassPermissions
+HERDR_STUB_AGENTS="{\"result\":{\"agents\":[{\"name\":\"orch-y\",\"pane_id\":\"$HERDR_PANE_ID\"}]}}" dw --name lane-a --todo lane-a --no-gauge --relay-to orch-x -- --permission-mode bypassPermissions
 S=$(startline)
-[ $RC -eq 0 ] && printf '%s' "$S" | grep -qF 'relay_send to="orch-y"' && ok "no --relay-to: the caller pane's herdr agent name (orch-y) is the target" || bad "relay pane" "rc=$RC start=$S"
+[ $RC -eq 0 ] && printf '%s' "$S" | grep -qF 'relay_send to="orch-x"' && printf '%s' "$ERR" | grep -q "herdr agent is 'orch-y', the relay name is 'orch-x'" && ok "pane herdr name differs from the relay name: the relay name wins, a stderr note names both (review I3)" || bad "relay pane differs" "rc=$RC err=$ERR start=$S"
+HERDR_STUB_AGENTS="{\"result\":{\"agents\":[{\"name\":\"orch-y\",\"pane_id\":\"$HERDR_PANE_ID\"}]}}" dw --name lane-a --todo lane-a --no-gauge --wake-target orch-w -- --permission-mode bypassPermissions
+S=$(startline)
+[ $RC -eq 0 ] && ! printf '%s' "$S" | grep -qE 'relay_send to="orch-(y|w)"' && printf '%s' "$ERR" | grep -q 'no relay target' && printf '%s' "$OUT" | jq -e '.relay_to == ""' >/dev/null && ok "no relay name: neither the pane's herdr name nor --wake-target is guessed as the target (review I3)" || bad "relay no guess" "rc=$RC err=$ERR start=$S"
 HERDR_ORG_RELAY_TO=orch-env dw --name lane-a --todo lane-a --no-gauge -- --permission-mode bypassPermissions
 S=$(startline)
 [ $RC -eq 0 ] && printf '%s' "$S" | grep -qF 'relay_send to="orch-env"' && ok "HERDR_ORG_RELAY_TO names the target" || bad "relay env" "rc=$RC start=$S"
 dw --name lane-a --todo lane-a --no-gauge -- --permission-mode bypassPermissions
 S=$(startline)
-[ $RC -eq 0 ] && printf '%s' "$ERR" | grep -q 'no relay target resolved' && printf '%s' "$S" | grep -qF "orchestrator's herdr name from the brief" && ok "no target resolvable: warned, the pointer says the herdr name from the brief" || bad "relay none" "rc=$RC err=$ERR start=$S"
+[ $RC -eq 0 ] && printf '%s' "$ERR" | grep -q 'HERDR_ORG_RELAY_TO=<name>' && printf '%s' "$S" | grep -qF "orchestrator's relay name (the agent= of its relay_await) from the brief" && ok "no target resolvable: warned, the pointer says the relay name from the brief" || bad "relay none" "rc=$RC err=$ERR start=$S"
 
 echo "--- launch budget and start robustness (O6a) --------------------------"
 printf '%s' "$(startline)" | grep -oF "$HERDR_ORG_ROOT $PLUGIN/scripts/board" | wc -l | tr -d ' ' >"$TMP/n"

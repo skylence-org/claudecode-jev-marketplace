@@ -36,11 +36,14 @@
 # requires --upgrade-reason; it is filed on the lane todo as [ADVISOR: ...].
 #
 # RELAY TARGET (0.1.11): the pointer names the exact relay_send `to=` for the
-# close-out, the orchestrator's HERDR agent name: --relay-to NAME, else
-# $HERDR_ORG_RELAY_TO, else the herdr agent in the caller's pane
-# ($HERDR_PANE_ID in `herdr agent list`), else --wake-target. Unresolved warns
-# on stderr and the pointer says "the orchestrator's herdr name from the brief"
-# (relay 2079 went to a native session name and sat unread ~1h).
+# close-out: the orchestrator's RELAY name, the agent= of its relay_await,
+# which need not be any herdr agent name (review I3: the binary-skyline
+# orchestrator pane has herdr name null). --relay-to NAME, else
+# $HERDR_ORG_RELAY_TO (exported in the pane shell at Board bootstrap). The
+# caller pane's herdr agent name is only a stderr note when it differs;
+# --wake-target is never a fallback (it is a herdr name too). Unresolved warns
+# on stderr and the pointer says "the orchestrator's relay name ... from the
+# brief" (relay 2079 went to a native session name and sat unread ~1h).
 #
 # LAUNCH BUDGET (0.1.11): herdr types `claude <args> '<pointer>'` into the pane
 # shell (by reading herdr's `agent start` help: "pane must be at its shell
@@ -389,18 +392,21 @@ esac
   exit 1
 }
 
-# RELAY TARGET (W3): the exact relay_send `to=` for the close-out is the
-# orchestrator's HERDR agent name, never a native session name from a ping.
+# RELAY TARGET (W3, review I3): the exact relay_send `to=` for the close-out
+# is the orchestrator's RELAY name (the agent= of its relay_await), never a
+# herdr name guessed from a pane and never a native session name.
 if [ -z "$RELAY_TO" ]; then RELAY_TO="${HERDR_ORG_RELAY_TO:-}"; fi
-if [ -z "$RELAY_TO" ] && [ -n "${HERDR_PANE_ID:-}" ]; then
-  RELAY_TO=$($HERDR agent list 2>/dev/null | jq -r --arg p "$HERDR_PANE_ID" '.result.agents[]? | select(.pane_id==$p) | .name // empty' 2>/dev/null | head -1) || RELAY_TO=""
+if [ -n "$RELAY_TO" ] && [ -n "${HERDR_PANE_ID:-}" ]; then
+  PANE_AGENT=$($HERDR agent list 2>/dev/null | jq -r --arg p "$HERDR_PANE_ID" '.result.agents[]? | select(.pane_id==$p) | .name // empty' 2>/dev/null | head -1) || PANE_AGENT=""
+  if [ -n "$PANE_AGENT" ] && [ "$PANE_AGENT" != "$RELAY_TO" ]; then
+    echo "dispatch-worker: note: this pane's herdr agent is '$PANE_AGENT', the relay name is '$RELAY_TO'; the pointer says relay_send to=\"$RELAY_TO\". If you relay_await under another agent=, fix --relay-to / HERDR_ORG_RELAY_TO." >&2
+  fi
 fi
-[ -n "$RELAY_TO" ] || RELAY_TO="$WAKE_TARGET"
 if [ -n "$RELAY_TO" ]; then
-  RELAY_TXT="Close-out relay_send to=\"${RELAY_TO}\" (herdr name; never a native ping name)."
+  RELAY_TXT="Close-out relay_send to=\"${RELAY_TO}\" (the orchestrator's relay name; never a native ping name)."
 else
-  echo "dispatch-worker: no relay target resolved (--relay-to, HERDR_ORG_RELAY_TO, this pane's herdr agent, --wake-target): the pointer cannot name the close-out relay_send to=; pass --relay-to <orchestrator herdr name>." >&2
-  RELAY_TXT="Close-out relay_send to= the orchestrator's herdr name from the brief, never a native ping name."
+  echo "dispatch-worker: no relay target: pass --relay-to <name> or export HERDR_ORG_RELAY_TO=<name>, the agent= of the orchestrator's relay_await (W3); the pointer cannot name the close-out relay_send to=." >&2
+  RELAY_TXT="Close-out relay_send to= the orchestrator's relay name (the agent= of its relay_await) from the brief, never a native ping name."
 fi
 
 # Plain text, never a leading slash: a send that STARTS with a slash command is
