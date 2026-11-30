@@ -71,6 +71,8 @@ jobs:
       # a failing case prints both waiters' traces in its FAIL line.
       - name: "DEBUG build-slot suite traced (temporary)"
         if: failure()
+        env:
+          PS4: '+ $(date +%s.%N) $$ '
         run: BS_SH="sh -x" bash plugins/herdr-agent-org/tests/gate/build-slot.test.sh 2>&1 | tail -400 || true
 
       # macOS only, matching upstream: the judge-hook suite leans on BSD/GNU

@@ -37,7 +37,7 @@ PASS=0; FAIL=0
 ok()  { PASS=$((PASS + 1)); printf 'ok   %s\n' "$1"; }
 bad() { FAIL=$((FAIL + 1)); printf 'FAIL %s\n     %s\n' "$1" "$2"; }
 # A live holder: a lock dir whose pid file names a running process.
-hold() { mkdir "$BUILD_SLOT_LOCK"; sleep 300 & HPID=$!; PIDS="$PIDS $HPID"; echo "$HPID" >"$BUILD_SLOT_LOCK/pid"; }
+hold() { mkdir "$BUILD_SLOT_LOCK"; sleep 300 >/dev/null 2>&1 & HPID=$!; PIDS="$PIDS $HPID"; echo "$HPID" >"$BUILD_SLOT_LOCK/pid"; }
 # The holder releases the NORMAL way: its EXIT trap removes the lock, it exits.
 release() { rm -rf "$BUILD_SLOT_LOCK"; kill "$1" 2>/dev/null; wait "$1" 2>/dev/null; }
 runs() { grep -c '^cargo check' "$CARGO_LOG"; }
@@ -86,7 +86,7 @@ rm -rf "$BUILD_SLOT_LOCK" "$BUILD_SLOT_LOCK".reclaim.*
 # 3. A genuinely dead owner is still reclaimed at once, and no reclaim
 #    leftover remains.
 : >"$CARGO_LOG"
-sleep 300 & D=$!; kill "$D"; wait "$D" 2>/dev/null
+sh -c 'exit 0' & D=$!; wait "$D"
 mkdir "$BUILD_SLOT_LOCK"; echo "$D" >"$BUILD_SLOT_LOCK/pid"
 $BS_SH "$BS" cargo check >/dev/null 2>"$TMP/b3.err"; RC=$?
 [ $RC -eq 0 ] && [ "$(runs)" = 1 ] && [ ! -e "$BUILD_SLOT_LOCK" ] && ! ls -d "$BUILD_SLOT_LOCK".reclaim.* >/dev/null 2>&1 && ok "dead owner: reclaimed, the command runs, nothing left behind" || bad "dead owner" "rc=$RC runs=$(runs) err=$(cat "$TMP/b3.err")"
