@@ -60,6 +60,17 @@ nomark=0; [ ! -e "$BUILD_SLOT_MARKERS/skylence-build-worker-i57-z-r1" ] && nomar
 kill "$held" 2>/dev/null; wait "$held" 2>/dev/null
 wait "$w"; RC=$?
 [ "$waiting" = 1 ] && [ "$nomark" = 1 ] && [ $RC -eq 0 ] && [ -e "$BUILD_SLOT_MARKERS/skylence-build-worker-i57-z-r1" ] && ok "a held slot: the worker check waits on the same lock, spends its marker only once it holds it" || bad "serialize" "waiting=$waiting nomark=$nomark rc=$RC err=$(cat "$TMP/wait.err")"
+# Review M4: two checks for the same lane and round queue on a held slot
+# together; only the first to hold the lock runs, the other is refused.
+: >"$CARGO_LOG"
+mkdir "$BUILD_SLOT_LOCK"; sleep 300 & held=$!; echo "$held" >"$BUILD_SLOT_LOCK/pid"
+( $BS_SH "$BS" --worker-check --lane i58-c cargo check >/dev/null 2>"$TMP/c1.err" ) & c1=$!
+( $BS_SH "$BS" --worker-check --lane i58-c cargo check >/dev/null 2>"$TMP/c2.err" ) & c2=$!
+sleep 1
+kill "$held" 2>/dev/null; wait "$held" 2>/dev/null
+wait "$c1"; r1=$?; wait "$c2"; r2=$?
+runs=$(grep -c '^cargo check' "$CARGO_LOG")
+{ [ "$r1$r2" = 03 ] || [ "$r1$r2" = 30 ]; } && [ "$runs" = 1 ] && grep -q 'while this call waited' "$TMP/c1.err" "$TMP/c2.err" && ok "two concurrent checks, same lane and round: one runs, the other is refused after the wait (exit 3)" || bad "concurrent" "r1=$r1 r2=$r2 runs=$runs err=$(cat "$TMP/c1.err" "$TMP/c2.err")"
 
 echo
 echo "build-slot: $PASS passed, $FAIL failed"
