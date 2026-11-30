@@ -176,6 +176,60 @@ rp --slug "$SLUG" --cwd "$R3" --from "$RTIP" --to feat --out "$TMP/nobase.diff"
 [ $RC -eq 0 ] && grep -q '^diff --git a/main-only.txt' "$TMP/nobase.diff" && printf '%s' "$ERR" | grep -q 'origin/main unresolved' && grep -q '0 merged the base in' "$TMP/nobase.diff" && ok "default base origin/main unresolvable: nothing is excluded, every merge's commits are included" || bad "nobase" "rc=$RC err=$ERR"
 rp --slug "$SLUG" --cwd "$R3" --from "$RTIP" --to feat --base no-such-ref --out "$TMP/badbase.diff"
 [ $RC -eq 2 ] && printf '%s' "$ERR" | grep -q 'cannot resolve --base no-such-ref' && [ ! -e "$TMP/badbase.diff" ] && ok "an explicit --base that does not resolve: refused (exit 2), nothing written" || bad "badbase" "rc=$RC err=$ERR"
+rp --slug "$SLUG" --cwd "$R3" --from "$RTIP" --to feat --base main --out "$TMP/merges-net.diff"
+[ $RC -eq 0 ] && ! printf '%s' "$ERR" | grep -q 'WARNING' && ! grep -q '^# WARNING UNCOVERED' "$TMP/merges-net.diff" && grep '^# PATHS WITHOUT A DIFF HERE' "$TMP/merges-net.diff" | grep -q 'main-only.txt' && ok "coverage net: main's file, excluded with a base merge, is named as excluded, never as a warning (review I1-r2)" || bad "net base quiet" "rc=$RC err=$ERR head=$(grep '^#' "$TMP/merges-net.diff" | head -4)"
+# Review I1-r2 (P1): a merge NESTED on the co-worker's side (B merged main
+# into B's branch and added evil.txt in that merge commit) keeps its
+# resolution edits in the package.
+R5="$TMP/repo5"; git init -q -b main "$R5"
+c5() { printf '%s\n' "$2" >"$R5/$1"; git -C "$R5" add "$1"; git -C "$R5" commit -q -m "$3"; }
+c5 a.txt base "base"
+git -C "$R5" checkout -q -b feat
+c5 r1.txt one "A round-1"
+R5TIP=$(git -C "$R5" rev-parse HEAD)
+git -C "$R5" checkout -q main
+c5 m1.txt main1 "main moved"
+git -C "$R5" checkout -q feat
+git -C "$R5" checkout -q -b coworker
+c5 b1.txt bee "B work"
+git -C "$R5" merge -q --no-ff --no-commit main >/dev/null 2>&1
+printf 'EVIL-RESOLUTION-LINE\n' >"$R5/evil.txt"; git -C "$R5" add evil.txt
+git -C "$R5" commit -q --no-edit
+git -C "$R5" checkout -q feat
+c5 w2.txt two "A w2"
+git -C "$R5" merge -q --no-ff --no-edit coworker >/dev/null 2>&1
+c5 fix.txt fixed "A fix"
+rp --slug "$SLUG" --cwd "$R5" --from "$R5TIP" --to feat --base main --out "$TMP/nested.diff"
+PN="$TMP/nested.diff"
+if [ $RC -eq 0 ] && grep -q '^diff --git a/evil.txt' "$PN" && grep -q 'EVIL-RESOLUTION-LINE' "$PN" && grep -q '^diff --git a/b1.txt' "$PN" && ! printf '%s' "$ERR" | grep -q 'WARNING'; then ok "co-worker side holding its own merge (evil.txt added in it): that merge's resolution edits are in the package, no coverage warning (review I1-r2 P1)"; else bad "nested coworker merge" "rc=$RC err=$ERR evil=$(grep -c 'evil.txt' "$PN" 2>/dev/null)"; fi
+# The net itself: a git whose patch output loses evil.txt (a shim on PATH)
+# must leave a warning on stderr and in the header, naming the path.
+REALGIT=$(command -v git)
+mkdir -p "$TMP/shim"
+cat >"$TMP/shim/git" <<EOF
+#!/bin/sh
+case " \$* " in
+  *" -p "*|*" --remerge-diff "*|*" --cc "*)
+    "$REALGIT" "\$@" >"$TMP/shim.out"; rc=\$?
+    awk '/^diff --/ { drop = (\$0 ~ /evil\.txt/) } /^commit / { drop = 0 } !drop' "$TMP/shim.out"
+    exit \$rc ;;
+esac
+exec "$REALGIT" "\$@"
+EOF
+chmod +x "$TMP/shim/git"
+OUT=$(PATH="$TMP/shim:$PATH" $RP_SH "$RP" --slug "$SLUG" --cwd "$R5" --from "$R5TIP" --to feat --base main --out "$TMP/lossy.diff" 2>"$TMP/err"); RC=$?; ERR=$(cat "$TMP/err")
+if [ $RC -eq 0 ] && ! grep -q '^diff --git a/evil.txt' "$TMP/lossy.diff" && printf '%s' "$ERR" | grep 'WARNING' | grep -q 'evil.txt' && grep '^# WARNING UNCOVERED' "$TMP/lossy.diff" | grep -q 'evil.txt' && ! grep '^# WARNING UNCOVERED' "$TMP/lossy.diff" | grep -q 'fix.txt'; then ok "coverage net: a path in git diff --name-only F..T with no diff in the package is warned on stderr and in the header (review I1-r2)"; else bad "net warns" "rc=$RC err=$ERR head=$(grep '^#' "$TMP/lossy.diff" 2>/dev/null | head -4)"; fi
+# A git without remerge (a shim refusing it): the --cc fallback still shows
+# the nested merge's evil.txt, and the net counts `diff --cc` as covered.
+mkdir -p "$TMP/oldgit"
+cat >"$TMP/oldgit/git" <<EOF
+#!/bin/sh
+case " \$* " in *" --diff-merges=remerge "*|*" --remerge-diff "*) echo "fatal: unrecognized argument" >&2; exit 129 ;; esac
+exec "$REALGIT" "\$@"
+EOF
+chmod +x "$TMP/oldgit/git"
+OUT=$(PATH="$TMP/oldgit:$PATH" $RP_SH "$RP" --slug "$SLUG" --cwd "$R5" --from "$R5TIP" --to feat --base main --out "$TMP/oldgit.diff" 2>"$TMP/err"); RC=$?; ERR=$(cat "$TMP/err")
+[ $RC -eq 0 ] && grep -q 'git too old for --diff-merges=remerge' "$TMP/oldgit.diff" && grep -q 'EVIL-RESOLUTION-LINE' "$TMP/oldgit.diff" && ! printf '%s' "$ERR" | grep -q 'WARNING' && ok "git without remerge: the --cc fallback keeps the nested merge's evil.txt, no coverage warning" || bad "cc fallback" "rc=$RC err=$ERR head=$(grep '^#' "$TMP/oldgit.diff" 2>/dev/null | head -5)"
 
 echo "--- templates/reviewer-delta-brief.md ------------------------------------"
 if [ -f "$T" ]; then
