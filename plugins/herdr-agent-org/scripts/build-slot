@@ -5,7 +5,7 @@
 # mkdir-style lock, interoperable with skyline_run's lock_path on the same dir.
 #
 # --worker-check (L7 amendment PROPOSAL, 0.1.11; dropped by reverting its
-# three commits, command in the README): the ONE compile-only check a lane worker may run on its own crate
+# commits, command in the README): the ONE compile-only check a lane worker may run on its own crate
 # before [DONE]. Only `cargo check ...` or `cargo clippy ...` are accepted;
 # anything that runs tests (`test`, `nextest`, `--tests` with `test`), builds
 # artifacts (`build`, `run`, `bench`) or is not cargo is refused (exit 2). It
