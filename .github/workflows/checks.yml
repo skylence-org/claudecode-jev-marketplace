@@ -48,7 +48,7 @@ jobs:
       - name: herdr-agent-org gauge suite
         run: bash plugins/herdr-agent-org/tests/jev/gauge.test.sh
 
-      - name: herdr-agent-org build-slot lock suite (reclaim race, #23)
+      - name: "herdr-agent-org build-slot lock suite (reclaim race, #23)"
         run: bash plugins/herdr-agent-org/tests/gate/build-slot-lock.test.sh
 
       - name: herdr-agent-org dispatch-worker suite (stubbed herdr)
@@ -65,6 +65,13 @@ jobs:
 
       - name: conduct harness self-test (stubbed, no LLM call)
         run: sh plugins/herdr-agent-org/tests/conduct/run-conduct.sh --self-test
+
+      # TEMPORARY (org-doctrine-0-1-11 bounce 2, reverted before DONE): on a
+      # red leg, rerun the build-slot suite with build-slot traced (sh -x) so
+      # a failing case prints both waiters' traces in its FAIL line.
+      - name: "DEBUG build-slot suite traced (temporary)"
+        if: failure()
+        run: BS_SH="sh -x" bash plugins/herdr-agent-org/tests/gate/build-slot.test.sh 2>&1 | tail -400 || true
 
       # macOS only, matching upstream: the judge-hook suite leans on BSD/GNU
       # fallbacks (stat -f vs -c, base64 -D vs -d) and is only ever verified on
