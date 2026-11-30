@@ -375,4 +375,6 @@ board init <feature>
 claude
 ```
 
+With `conduct <feature>` (herdr-setup S3), export `HERDR_ORG_RELAY_TO` in the pane shell before it: `conduct` inherits the export and sets no default of its own.
+
 The ORIENT guard (`test -n "$HERDR_ORG_ROOT"`) is how a mis-ordered bootstrap surfaces: unset means stop and redo this, never improvise with ad-hoc exports that die with the current shell call. With the variable missing (and no `./.herdr-org`), every board call fails with one line naming the fix; there is no `~/.herdr-org/default` fallback any more (0.1.6), because it silently sent an org's milestones to the wrong board. Worker panes do NOT inherit your environment either: a split pane gets the herdr server's env, not the requesting pane's (measured on herdr 0.7.5, 2026-07-28); `dispatch-worker` passes `--env HERDR_ORG_ROOT=...` and `--env PATH=...` from YOUR process env, which is exactly why both must be in it before claude starts, and a hand-rolled `pane split` must pass both itself or the worker writes its milestones into the void.
