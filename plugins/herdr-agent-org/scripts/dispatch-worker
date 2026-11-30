@@ -109,10 +109,11 @@
 # else `down`), and when the selection does not move, ONE retry with the
 # opposite key (it covers a lost key, an unsupported key name, and a list that
 # wraps; `up` as a herdr key name is by reading, `down` was used live); no key
-# at all while neither line shows as selected. At most two moves. Reports
-# trust=accepted
-# while neither line shows as selected. Reports trust=accepted
-# (trust=unconfirmed: nothing was confirmed, enter never sent).
+# at all while neither line shows as selected. At most two moves. Every
+# decision reads a SETTLED frame, two identical consecutive reads 0.5 s apart,
+# so a transient ❯ Yes painted between two queued moves never earns an enter
+# (review M1). Reports trust=accepted once enter went to a selected Yes, and
+# trust=unconfirmed when it never did (enter not sent).
 # The default pointer carries the exact board command for the lane
 # (env HERDR_ORG_ROOT=<root> <abs>/board), so a worker's skyline-routed
 # shell, which has neither scripts/ on PATH nor HERDR_ORG_ROOT, can paste it.
@@ -176,9 +177,11 @@ usage() {
   exit 2
 }
 
-# Value following FLAG in a space-joined argument string, or empty.
+# Value following FLAG in a space-joined argument string, or empty. Both the
+# `FLAG VALUE` and the `FLAG=VALUE` forms count (review M2: `--effort=high`
+# was missed and a second --effort medium appended).
 arg_value() {
-  printf '%s\n' "$2" | awk -v f="$1" '{for(i=1;i<=NF;i++) if($i==f && i<NF){print $(i+1); exit}}'
+  printf '%s\n' "$2" | awk -v f="$1" '{for(i=1;i<=NF;i++){ if($i==f && i<NF){print $(i+1); exit} if(index($i, f "=")==1){print substr($i, length(f)+2); exit} }}'
 }
 
 while [ "$#" -gt 0 ]; do
@@ -435,7 +438,7 @@ launch_len() {
 POINTER_FILED=0
 if [ "$(launch_len "$PROMPT")" -gt "$LAUNCH_MAX" ]; then
   [ -n "$TODO" ] && [ -n "$BOARD" ] && [ -n "$LEAD" ] || {
-    echo "dispatch-worker: the launch line would be $(launch_len "$PROMPT") bytes, over the ${LAUNCH_MAX}-byte budget (a tty drops the Enter of a 1024-byte line, so claude never starts); shorten --prompt and put the detail on the board." >&2
+    echo "dispatch-worker: the launch line would be $(launch_len "$PROMPT") bytes, over the ${LAUNCH_MAX}-byte budget (a tty drops the Enter of a 1024-byte line, so claude never starts). Only the default pointer is filed as [POINTER] when too long; a custom --prompt over budget is refused: shorten it and put the detail on the board." >&2
     exit 2
   }
   FULL_PROMPT=$PROMPT
@@ -450,10 +453,6 @@ if [ "$(launch_len "$PROMPT")" -gt "$LAUNCH_MAX" ]; then
   }
   POINTER_FILED=1
 fi
-[ -n "$PROMPT" ] || {
-  echo "dispatch-worker: --prompt or --todo required" >&2
-  exit 2
-}
 
 # RELAUNCH: the old lane goes before the layout is read, so its pane is not
 # counted and its name is free for the new agent.
@@ -532,8 +531,13 @@ set -- "$@" --env "PATH=$PATH"
 # orch-bench-m3 inbox 2026-11-30, lesson 4). Disarmed once the agent started.
 pane_id=""
 STARTED=0
+CLOSE_FAILED=""
 close_split() {
-  if [ "$STARTED" -eq 0 ] && [ -n "$pane_id" ]; then $HERDR pane close "$pane_id" >/dev/null 2>&1 || true; fi
+  if [ "$STARTED" -eq 0 ] && [ -n "$pane_id" ]; then
+    # Review I2: a failed close is recorded, never swallowed: the pane may
+    # still start claude late with the same pointer.
+    $HERDR pane close "$pane_id" >/dev/null 2>&1 || CLOSE_FAILED=$pane_id
+  fi
   pane_id=""
 }
 trap close_split EXIT
@@ -583,11 +587,21 @@ while :; do
   case "$start_out" in
     *"timed out"*)
       if [ "$ATTEMPT" -eq 1 ]; then
-        echo "dispatch-worker: agent start timed out on pane $pane_id; closing it and retrying ONCE in a fresh split: $start_out" >&2
-        if [ -n "$TODO" ] && [ -n "$BOARD" ]; then
-          "$BOARD" comment "$TODO" "**[INCIDENT]** dispatch-worker: agent start timed out on pane $pane_id (launch line $(launch_len "$PROMPT") bytes, budget $LAUNCH_MAX): $(printf '%s' "$start_out" | tr '\n' ' ' | cut -c1-200); pane closed, retrying once in a fresh split" >/dev/null 2>&1 || true
-        fi
+        dead=$pane_id
+        why_txt="agent start timed out on pane $dead (launch line $(launch_len "$PROMPT") bytes, budget $LAUNCH_MAX): $(printf '%s' "$start_out" | tr '\n' ' ' | cut -c1-200)"
         close_split
+        # The INCIDENT is written after the close and carries its real outcome.
+        if [ -n "$CLOSE_FAILED" ]; then
+          if [ -n "$TODO" ] && [ -n "$BOARD" ]; then
+            "$BOARD" comment "$TODO" "**[INCIDENT]** dispatch-worker: $why_txt; pane $dead NOT closed (herdr pane close failed), no retry" >/dev/null 2>&1 || true
+          fi
+          echo "dispatch-worker: agent start timed out on pane $dead and herdr pane close $dead failed: NOT retrying, since a claude that starts late in that pane holds the same pointer (two workers on one todo). Close pane $dead by hand, then re-dispatch." >&2
+          exit 1
+        fi
+        echo "dispatch-worker: agent start timed out on pane $dead; closed it, retrying ONCE in a fresh split: $start_out" >&2
+        if [ -n "$TODO" ] && [ -n "$BOARD" ]; then
+          "$BOARD" comment "$TODO" "**[INCIDENT]** dispatch-worker: $why_txt; pane closed, retrying once in a fresh split" >/dev/null 2>&1 || true
+        fi
         # The name is still bound to the dead pane for a beat (same wait as
         # --relaunch): start the retry only once herdr has released it.
         i=0
@@ -601,7 +615,10 @@ while :; do
   [ "$tries" -ge 10 ] && how="agent start failed after $tries tries on pane $pane_id"
   [ "$ATTEMPT" -eq 2 ] && how="$how (second attempt)"
   [ -n "$OLD_PANE" ] && relaunch_failed "$how"
-  echo "dispatch-worker: $how: $start_out (pane closed)" >&2
+  dead=$pane_id
+  close_split
+  if [ -n "$CLOSE_FAILED" ]; then closed="pane $dead NOT closed: herdr pane close failed, close it by hand"; else closed="pane closed"; fi
+  echo "dispatch-worker: $how: $start_out ($closed)" >&2
   exit 1
 done
 STARTED=1
@@ -653,6 +670,18 @@ trust_key() {
   n=$(printf '%s\n' "$1" | grep -n 'No, exit' | head -1 | cut -d: -f1)
   if [ -n "$y" ] && [ -n "$n" ] && [ "$y" -lt "$n" ]; then echo up; else echo down; fi
 }
+# A SETTLED frame: two identical consecutive reads 0.5 s apart (review M1: a
+# TUI stalled over 3 s queues both moves, and a read between them can show a
+# transient ❯ Yes whose enter would land on No). Never settled within ~3 s
+# prints nothing, which reads as no selection.
+settled_frame() {
+  sf_a=$(read_frame); sf_k=0
+  while [ "$sf_k" -lt 6 ]; do
+    sleep 0.5; sf_b=$(read_frame)
+    [ "$sf_a" = "$sf_b" ] && { printf '%s\n' "$sf_b"; return 0; }
+    sf_a=$sf_b; sf_k=$((sf_k + 1))
+  done
+}
 if ! $HERDR agent wait "$NAME" --until working --timeout 15000 >/dev/null 2>&1; then
   SUBMIT="launch-arg-unconfirmed"
   frame=$(read_frame)
@@ -660,15 +689,13 @@ if ! $HERDR agent wait "$NAME" --until working --timeout 15000 >/dev/null 2>&1; 
     *"trust this folder"*|*"one you trust"*)
       TRUST="prompt"
       if [ "$ACCEPT_TRUST" -eq 1 ]; then
-        # The key comes from the frame (mark 589: the option order and the
-        # preselected row are not stable; i1171-doctor-sky 2026-11-30 was left
-        # on `No, exit`): enter only on a selected Yes, a move only from a
-        # selected No, at most two moves, never a key while nothing shows.
-        moves=0
+        # The key comes from a settled frame (mark 589: the option order and
+        # the preselected row are not stable; i1171-doctor-sky 2026-11-30 was
+        # left on `No, exit`): enter only on a selected Yes, a move only from
+        # a selected No, at most two moves, never a key while nothing shows.
+        moves=0; waits=0
         while :; do
-          sel=$(trust_sel "$frame")
-          i=0
-          while [ "$sel" = none ] && [ "$i" -lt 6 ]; do sleep 0.5; frame=$(read_frame); sel=$(trust_sel "$frame"); i=$((i + 1)); done
+          frame=$(settled_frame); sel=$(trust_sel "$frame")
           case "$sel" in
             yes)
               $HERDR agent send-keys "$NAME" enter >/dev/null 2>&1 || true
@@ -684,11 +711,14 @@ if ! $HERDR agent wait "$NAME" --until working --timeout 15000 >/dev/null 2>&1; 
               if [ "$moves" -eq 1 ]; then case "$key" in up) key=down ;; *) key=up ;; esac; fi
               $HERDR agent send-keys "$NAME" "$key" >/dev/null 2>&1 || true
               moves=$((moves + 1))
-              # The TUI repaints after the key: poll up to ~3 s for the move.
+              # Give the repaint up to 3 settled reads to leave No.
               i=0
-              while [ "$i" -lt 6 ]; do sleep 0.5; frame=$(read_frame); [ "$(trust_sel "$frame")" = no ] || break; i=$((i + 1)); done
+              while [ "$i" -lt 3 ]; do [ "$(trust_sel "$(settled_frame)")" = no ] || break; i=$((i + 1)); done
               ;;
-            *) TRUST="unconfirmed"; break ;;
+            *)
+              waits=$((waits + 1))
+              [ "$waits" -lt 4 ] || { TRUST="unconfirmed"; break; }
+              ;;
           esac
         done
       fi
