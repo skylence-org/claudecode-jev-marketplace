@@ -247,7 +247,7 @@ conduct <org-name>                 # doctrinal launch built in: injects --model 
 conduct <org-name> --model sonnet  # further args pass through to claude and override the injected defaults
 ```
 
-Export your RELAY name first, the `agent=` of every `relay_await` you will arm: `export HERDR_ORG_RELAY_TO=orch-<org-name>` in the pane shell before `conduct`. `conduct` inherits it and sets no default of its own, because a default that differs from your real `agent=` misaddresses every doorbell (W3). `dispatch-worker` writes it into each launch pointer as the close-out `relay_send to=`.
+Export your RELAY name first, the `agent=` of every `relay_await` you will arm: `export HERDR_ORG_RELAY_TO=orchestrator   # orch-<feature> when peers share the box; MUST equal your L18 agent rename and the agent= of every relay_await` in the pane shell before `conduct`. `conduct` inherits it and sets no default of its own, because a default that differs from your real `agent=` misaddresses every doorbell (W3). `dispatch-worker` writes it into each launch pointer as the close-out `relay_send to=`.
 
 `conduct` also exports `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` (default 1800000ms)
 into the claude process so a held relay_await is never idle-aborted before
@@ -278,7 +278,7 @@ The equivalent by hand:
 
 ```bash
 export HERDR_ORG_ROOT="$HOME/.herdr-org/<org-name>"
-export HERDR_ORG_RELAY_TO="orch-<org-name>"   # your RELAY name: the agent= of every relay_await; dispatch-worker writes it into each pointer (W3)
+export HERDR_ORG_RELAY_TO=orchestrator   # orch-<feature> when peers share the box; MUST equal your L18 agent rename and the agent= of every relay_await
 export PATH="<plugin-root>/scripts:$PATH"   # board, dispatch-worker, waker-ctl
 export CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=1800000   # ms; held relay_await must outlive the pre-background window (L6)
 board init "$HERDR_ORG_ROOT"
