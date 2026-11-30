@@ -144,14 +144,38 @@ c3 shared.txt from-feat "feat edits shared"
 git -C "$R3" merge -q --no-edit main >/dev/null 2>&1
 printf 'resolved-by-hand\n' >"$R3/shared.txt"; git -C "$R3" add shared.txt; git -C "$R3" commit -q --no-edit
 c3 fix.txt fixed "bounce fix"
-rp --slug "$SLUG" --cwd "$R3" --from "$RTIP" --to feat --out "$TMP/merges.diff"
+rp --slug "$SLUG" --cwd "$R3" --from "$RTIP" --to feat --base main --out "$TMP/merges.diff"
 PM="$TMP/merges.diff"
 if [ $RC -eq 0 ] && grep -q '^# MERGES IN RANGE: 2 merge commit' "$PM" && printf '%s' "$ERR" | grep -q '2 merge commit'; then ok "merges in the delta: named in a MERGES IN RANGE header line and on stderr"; else bad "merges header" "rc=$RC err=$ERR head=$(grep '^#' "$PM" 2>/dev/null)"; fi
-own=$(sed -n '/^# git log --first-parent --no-merges -p/,/^# git show --remerge-diff/p' "$PM")
+own=$(sed -n '/^# git log --first-parent --no-merges -p/,/^# MERGE /p' "$PM")
 if printf '%s' "$own" | grep -q '^diff --git a/fix.txt' && printf '%s' "$own" | grep -q 'feat edits shared' && ! printf '%s' "$own" | grep -q 'main-only.txt' && ! printf '%s' "$own" | grep -q 'main moved on'; then ok "merges in the delta: the branch's own commits are diffed, main's file and commit are not"; else bad "merges own" "$own"; fi
 [ "$(grep -c '^# git show --remerge-diff' "$PM")" = 2 ] && sed -n '/^# git show --remerge-diff/,$p' "$PM" | grep -q 'resolved-by-hand' && ok "merges in the delta: each merge follows with its remerge-diff; the hand resolution is visible" || bad "remerge" "$(sed -n '/^# git show --remerge-diff/,$p' "$PM")"
+[ "$(grep -c '^# MERGE .* brought in the base' "$PM")" = 2 ] && grep -A1 '^# MERGE .* brought in the base' "$PM" | grep -q 'main moved on' && ! grep -q '^diff --git a/main-only.txt' "$PM" && grep -q '2 merged the base in' "$PM" && ok "main merges (second parent in --base): their commits LISTED under each merge, never diffed (review I1)" || bad "main merges listed" "$(grep -A2 '^# MERGE' "$PM")"
 rp --slug "$SLUG" --cwd "$R" --from "$F1" --to feat --out "$TMP/nomerge.diff"
 ! grep -q 'MERGES IN RANGE' "$TMP/nomerge.diff" && grep -qF "# git diff -U10 $F1..feat" "$TMP/nomerge.diff" && ok "merge-free delta: packaged exactly as before (no MERGES line, plain two-dot diff)" || bad "nomerge" "$(grep '^#' "$TMP/nomerge.diff")"
+# Review I1: a same-branch co-worker's commits brought in by a plain `git pull`
+# (a merge, not a rebase) must reach the package. Worker A commits r1 (the
+# reviewed tip), co-worker B commits security.txt on the same branch, A
+# commits w2, then pulls (merges) B's work, then the fix.
+R4="$TMP/repo4"; git init -q -b main "$R4"
+c4() { printf '%s\n' "$2" >"$R4/$1"; git -C "$R4" add "$1"; git -C "$R4" commit -q -m "$3"; }
+c4 a.txt base "base commit"
+git -C "$R4" checkout -q -b feat
+c4 r1.txt one "worker A round-1"
+R4TIP=$(git -C "$R4" rev-parse HEAD)
+git -C "$R4" checkout -q -b coworker
+c4 security.txt co-worker-secret-check "co-worker B security"
+git -C "$R4" checkout -q feat
+c4 w2.txt two "worker A w2"
+git -C "$R4" merge -q --no-ff --no-edit coworker >/dev/null 2>&1
+c4 fix.txt fixed "worker A fix"
+rp --slug "$SLUG" --cwd "$R4" --from "$R4TIP" --to feat --base main --out "$TMP/coworker.diff"
+PC="$TMP/coworker.diff"
+if [ $RC -eq 0 ] && grep -q '^diff --git a/security.txt' "$PC" && grep -q 'co-worker-secret-check' "$PC" && grep -q '^# MERGE .* did NOT bring in the base' "$PC" && grep -A1 '^# MERGE .* did NOT bring in the base' "$PC" | grep -q 'co-worker B security' && grep -q '1 did not' "$PC"; then ok "co-worker pull merge (second parent not in --base): its commits are listed AND diffed, never dropped (review I1)"; else bad "coworker" "rc=$RC err=$ERR head=$(grep '^#' "$PC" 2>/dev/null)"; fi
+rp --slug "$SLUG" --cwd "$R3" --from "$RTIP" --to feat --out "$TMP/nobase.diff"
+[ $RC -eq 0 ] && grep -q '^diff --git a/main-only.txt' "$TMP/nobase.diff" && printf '%s' "$ERR" | grep -q 'origin/main unresolved' && grep -q '0 merged the base in' "$TMP/nobase.diff" && ok "default base origin/main unresolvable: nothing is excluded, every merge's commits are included" || bad "nobase" "rc=$RC err=$ERR"
+rp --slug "$SLUG" --cwd "$R3" --from "$RTIP" --to feat --base no-such-ref --out "$TMP/badbase.diff"
+[ $RC -eq 2 ] && printf '%s' "$ERR" | grep -q 'cannot resolve --base no-such-ref' && [ ! -e "$TMP/badbase.diff" ] && ok "an explicit --base that does not resolve: refused (exit 2), nothing written" || bad "badbase" "rc=$RC err=$ERR"
 
 echo "--- templates/reviewer-delta-brief.md ------------------------------------"
 if [ -f "$T" ]; then
