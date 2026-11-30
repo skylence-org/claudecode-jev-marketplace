@@ -43,6 +43,7 @@ case "$1 $2" in
     n=$(grep -c '^agent start' "$HERDR_STUB_LOG")
     case "${HERDR_STUB_START:-}" in
       timeout-once) [ "$n" -le 1 ] && { echo 'error: timed out waiting for agent startup' >&2; exit 1; } ;;
+      slow) sleep 2 ;;
       timeout) echo 'error: timed out waiting for agent startup' >&2; exit 1 ;;
       bad) echo 'error: unsupported agent argument' >&2; exit 1 ;;
     esac
@@ -187,6 +188,10 @@ HERDR_STUB_START=bad dw --name lane-a --todo lane-a --no-gauge -- --permission-m
 [ $RC -eq 1 ] && [ "$(grep -c '^agent start' "$HERDR_STUB_LOG")" = 1 ] && [ "$(grep -c '^pane close w1:p9' "$HERDR_STUB_LOG")" = 1 ] && ok "deterministic start failure: no retry, the split pane is closed" || bad "start bad" "rc=$RC err=$ERR log=$(cat "$HERDR_STUB_LOG")"
 dw --name lane-a --todo lane-a --no-gauge -- --permission-mode bypassPermissions
 ! grep -q '^pane close' "$HERDR_STUB_LOG" && ok "successful start: the pane is kept" || bad "pane kept" "$(cat "$HERDR_STUB_LOG")"
+: >"$HERDR_STUB_LOG"
+HERDR_STUB_START=slow sh "$DW" --name lane-a --todo lane-a --no-gauge --relay-to orch-x -- --permission-mode bypassPermissions >/dev/null 2>&1 &
+dwpid=$!; sleep 1; kill -TERM "$dwpid" 2>/dev/null; wait "$dwpid"; RC=$?
+[ "$RC" -ne 0 ] && grep -q '^pane close w1:p9' "$HERDR_STUB_LOG" && ok "TERM during a slow start: the split pane is closed (best-effort trap), non-zero exit" || bad "term" "rc=$RC log=$(cat "$HERDR_STUB_LOG")"
 
 echo "--- board root, no silent default (item 11) --------------------------"
 mkdir -p "$TMP/nowhere"
@@ -253,6 +258,10 @@ printf '%s' "$OUT" | jq -e --arg t "$RTIP" '.replacer == true and .tip == $t and
 # O6a: the replacer pointer used to carry the board command 3x (~1070 bytes,
 # lore 565); one copy keeps the typed line inside the tty's 1024-byte limit.
 [ "$(printf '%s' "$S" | grep -oF "$BCMD" | wc -l | tr -d ' ')" = 1 ] && printf '%s' "$OUT" | jq -e '.launch_bytes <= 900 and .pointer_filed == false' >/dev/null && ok "--replacer pointer: board command once, launch line within the 900-byte budget ($(printf '%s' "$OUT" | jq -r .launch_bytes) bytes)" || bad "replacer budget" "out=$OUT start=$S"
+DISPATCH_LAUNCH_MAX=700 dw --name lane-r --todo lane-r --cwd "$RLANE" --replacer --no-gauge --relay-to orch-x -- --permission-mode bypassPermissions
+S=$(startline)
+trail=$(sh "$PLUGIN/scripts/board" get lane-r)
+if [ $RC -eq 0 ] && printf '%s' "$OUT" | jq -e '.pointer_filed == true and .bounce == 2' >/dev/null && printf '%s' "$S" | grep -q 'herdr-replacer' && printf '%s' "$S" | grep -qF 'bounce 2/3' && printf '%s' "$trail" | grep -F '**[POINTER]** you are the REPLACER for todo lane-r, bounce 2/3' | grep -q 'ONLY its FIXES' && [ "$(sh "$PLUGIN/scripts/tier-gauge" --todo lane-r --round-only 2>/dev/null)" = 2 ]; then ok "--replacer over budget: short pointer keeps herdr-replacer + round, [POINTER] filed, tier-gauge round still 2"; else bad "replacer over budget" "rc=$RC out=$OUT err=$ERR start=$S"; fi
 dw --name lane-r --todo lane-r --cwd "$RLANE" --replacer --bounce 3 --no-gauge -- --permission-mode bypassPermissions
 S=$(startline)
 [ $RC -eq 0 ] && printf '%s' "$S" | grep -qF 'bounce 3/3' && printf '%s' "$OUT" | jq -e '.bounce == 3' >/dev/null && ok "--bounce N overrides the detected round" || bad "replacer --bounce" "rc=$RC out=$OUT start=$S"
