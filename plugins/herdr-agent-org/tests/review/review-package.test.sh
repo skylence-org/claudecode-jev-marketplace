@@ -121,6 +121,38 @@ for f in "" --force; do
   [ $RC -eq 2 ] && printf '%s' "$ERR" | grep -q 'directory' && [ -z "$(ls -A "$TMP/outdir")" ] && ok "m-i: --out <existing directory>${f:+ $f}: refused (exit 2), nothing written there" || bad "out is dir${f:+ $f}" "rc=$RC out=$OUT err=$ERR ls=$(ls -A "$TMP/outdir")"
 done
 
+echo "--- delta over merges of main (0.1.11, peer orch-bench-m3 lesson 3) ------"
+# feat: round-1 work, then main is merged in TWICE (one clean, one conflicting
+# on shared.txt, resolved by hand), then the bounce fix. A two-dot diff would
+# carry main's files; the package must carry only the branch's own commits
+# plus each merge's resolution edits.
+R3="$TMP/repo3"; git init -q -b main "$R3"
+c3() { printf '%s\n' "$2" >"$R3/$1"; git -C "$R3" add "$1"; git -C "$R3" commit -q -m "$3"; }
+c3 a.txt base "base commit"
+c3 shared.txt base "shared base"
+git -C "$R3" checkout -q -b feat
+c3 b.txt one "feat round-1 work"
+RTIP=$(git -C "$R3" rev-parse HEAD)
+git -C "$R3" checkout -q main
+c3 main-only.txt moved "main moved on"
+git -C "$R3" checkout -q feat
+git -C "$R3" merge -q --no-edit main >/dev/null 2>&1
+git -C "$R3" checkout -q main
+c3 shared.txt from-main "main edits shared"
+git -C "$R3" checkout -q feat
+c3 shared.txt from-feat "feat edits shared"
+git -C "$R3" merge -q --no-edit main >/dev/null 2>&1
+printf 'resolved-by-hand\n' >"$R3/shared.txt"; git -C "$R3" add shared.txt; git -C "$R3" commit -q --no-edit
+c3 fix.txt fixed "bounce fix"
+rp --slug "$SLUG" --cwd "$R3" --from "$RTIP" --to feat --out "$TMP/merges.diff"
+PM="$TMP/merges.diff"
+if [ $RC -eq 0 ] && grep -q '^# MERGES IN RANGE: 2 merge commit' "$PM" && printf '%s' "$ERR" | grep -q '2 merge commit'; then ok "merges in the delta: named in a MERGES IN RANGE header line and on stderr"; else bad "merges header" "rc=$RC err=$ERR head=$(grep '^#' "$PM" 2>/dev/null)"; fi
+own=$(sed -n '/^# git log --first-parent --no-merges -p/,/^# git show --remerge-diff/p' "$PM")
+if printf '%s' "$own" | grep -q '^diff --git a/fix.txt' && printf '%s' "$own" | grep -q 'feat edits shared' && ! printf '%s' "$own" | grep -q 'main-only.txt' && ! printf '%s' "$own" | grep -q 'main moved on'; then ok "merges in the delta: the branch's own commits are diffed, main's file and commit are not"; else bad "merges own" "$own"; fi
+[ "$(grep -c '^# git show --remerge-diff' "$PM")" = 2 ] && sed -n '/^# git show --remerge-diff/,$p' "$PM" | grep -q 'resolved-by-hand' && ok "merges in the delta: each merge follows with its remerge-diff; the hand resolution is visible" || bad "remerge" "$(sed -n '/^# git show --remerge-diff/,$p' "$PM")"
+rp --slug "$SLUG" --cwd "$R" --from "$F1" --to feat --out "$TMP/nomerge.diff"
+! grep -q 'MERGES IN RANGE' "$TMP/nomerge.diff" && grep -qF "# git diff -U10 $F1..feat" "$TMP/nomerge.diff" && ok "merge-free delta: packaged exactly as before (no MERGES line, plain two-dot diff)" || bad "nomerge" "$(grep '^#' "$TMP/nomerge.diff")"
+
 echo "--- templates/reviewer-delta-brief.md ------------------------------------"
 if [ -f "$T" ]; then
   # The line after "PLACEHOLDERS" is the fill-in list; a "KEPT AS WRITTEN"

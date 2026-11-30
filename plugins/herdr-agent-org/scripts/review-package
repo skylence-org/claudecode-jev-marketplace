@@ -19,6 +19,15 @@
 # --out PATH overrides the file; its directory must exist. An existing
 # package is never replaced silently: refused (exit 2) unless --force.
 # Each part is headed by a `# <command>` line.
+# MERGES IN A DELTA (0.1.11, peer orch-bench-m3 inbox 2026-11-30 lesson 3):
+# when F..T contains merge commits on its first-parent chain (main merged
+# into the branch), a two-dot diff drags main's changes in. The package then
+# says so in a `# MERGES IN RANGE` header line, lists and diffs only the
+# branch's own first-parent non-merge commits (each shown alone,
+# `git log --first-parent --no-merges -p`), and follows each merge with its
+# `git show --remerge-diff` (the conflict-resolution edits a merge made, which
+# a no-merges walk would hide). A merge-free range is packaged exactly as
+# before.
 # Refuses (exit 3, nothing written) when the tree's HEAD is not --head / --to:
 # a package of a ref the tree has moved off reviews code nobody will merge.
 # Prints `<path> <n> lines`. Exit 2 on usage errors and unresolvable refs.
@@ -87,14 +96,38 @@ fi
 
 TMPF="$OUTP.tmp.$$"
 trap 'rm -f "$TMPF"' EXIT
-(
-  printf '# review package %s (%s): %s %s%s%s, tip %s\n' "$SLUG" "$KIND" "$A_SHA" "$A" "$DIFFDOTS" "$B" "$B_SHA"
-  printf '# git log --oneline %s..%s\n' "$A" "$B"
-  git -C "$CWD" log --oneline "$A_SHA..$B_SHA" || exit 1
-  printf '\n# git diff --stat %s%s%s\n' "$A" "$DIFFDOTS" "$B"
-  git -C "$CWD" diff --stat "$A_SHA$DIFFDOTS$B_SHA" || exit 1
-  printf '\n# git diff -U10 %s%s%s\n' "$A" "$DIFFDOTS" "$B"
-  git -C "$CWD" diff -U10 "$A_SHA$DIFFDOTS$B_SHA" || exit 1
-) >"$TMPF" 2>/dev/null || { echo "review-package: git failed building the package (no merge base for a three-dot diff?); nothing written." >&2; exit 1; }
+MERGES=""
+if [ "$DIFFDOTS" = ".." ]; then
+  MERGES=$(git -C "$CWD" rev-list --first-parent --merges "$A_SHA..$B_SHA" 2>/dev/null) || MERGES=""
+fi
+if [ -z "$MERGES" ]; then
+  (
+    printf '# review package %s (%s): %s %s%s%s, tip %s\n' "$SLUG" "$KIND" "$A_SHA" "$A" "$DIFFDOTS" "$B" "$B_SHA"
+    printf '# git log --oneline %s..%s\n' "$A" "$B"
+    git -C "$CWD" log --oneline "$A_SHA..$B_SHA" || exit 1
+    printf '\n# git diff --stat %s%s%s\n' "$A" "$DIFFDOTS" "$B"
+    git -C "$CWD" diff --stat "$A_SHA$DIFFDOTS$B_SHA" || exit 1
+    printf '\n# git diff -U10 %s%s%s\n' "$A" "$DIFFDOTS" "$B"
+    git -C "$CWD" diff -U10 "$A_SHA$DIFFDOTS$B_SHA" || exit 1
+  ) >"$TMPF" 2>/dev/null || { echo "review-package: git failed building the package (no merge base for a three-dot diff?); nothing written." >&2; exit 1; }
+else
+  NM=$(printf '%s\n' "$MERGES" | grep -c .)
+  (
+    printf '# review package %s (%s): %s %s%s%s, tip %s\n' "$SLUG" "$KIND" "$A_SHA" "$A" "$DIFFDOTS" "$B" "$B_SHA"
+    printf '# MERGES IN RANGE: %s merge commit(s) on the first-parent chain bring in other history. Log, stat and diff below are the branch'"'"'s own first-parent non-merge commits, each shown alone; each merge follows with its remerge-diff (conflict-resolution edits only).\n' "$NM"
+    printf '# git log --oneline --first-parent --no-merges %s..%s\n' "$A" "$B"
+    git -C "$CWD" log --oneline --first-parent --no-merges "$A_SHA..$B_SHA" || exit 1
+    printf '\n# git log --first-parent --no-merges --stat %s..%s\n' "$A" "$B"
+    git -C "$CWD" log --first-parent --no-merges --stat --format='%h %s' "$A_SHA..$B_SHA" || exit 1
+    printf '\n# git log --first-parent --no-merges -p -U10 %s..%s\n' "$A" "$B"
+    git -C "$CWD" log --first-parent --no-merges -p -U10 --format='commit %H%n%s' "$A_SHA..$B_SHA" || exit 1
+    for m in $MERGES; do
+      printf '\n# git show --remerge-diff %s (merge, excluded above)\n' "$m"
+      git -C "$CWD" show --remerge-diff --format='commit %H%n%s' "$m" 2>/dev/null \
+        || { printf '# (git too old for --remerge-diff; combined diff instead)\n'; git -C "$CWD" show --cc --format='commit %H%n%s' "$m"; } || exit 1
+    done
+  ) >"$TMPF" 2>/dev/null || { echo "review-package: git failed building the merge-aware delta package; nothing written." >&2; exit 1; }
+  echo "review-package: $NM merge commit(s) in $A..$B: packaged the first-parent non-merge commits plus each merge's remerge-diff (header line MERGES IN RANGE)." >&2
+fi
 mv -f "$TMPF" "$OUTP" || { echo "review-package: cannot write $OUTP" >&2; exit 1; }
 printf '%s %s lines\n' "$OUTP" "$(wc -l <"$OUTP" | tr -d ' ')"
