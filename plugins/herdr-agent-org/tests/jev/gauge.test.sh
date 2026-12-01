@@ -120,6 +120,23 @@ printf 'Implement it.\n## Comments\n### 2026-10-26T10:00:00Z\n\n**[BOUNCE 1/3]**
 bd create lane-w --title "w" --body-file "$TMP/quoting.md"
 tgt lane-w --model sonnet
 if printf '%s' "$OUT" | grep -q 'source=body' && ! printf '%s' "$OUT" | grep -q 'bounce-without'; then ok "T5: a body quoting ## Comments and [BOUNCE is still the body"; else bad "T5" "out=$OUT"; fi
+echo "--- high-risk bounce advises an upgrade (marketplace#15) -------------"
+# The issue's two readings: tier=ordinary on a bounce DIGEST, risky 0.71 and
+# 0.93 (threshold 0.7); 0.54 is the low-risk control from the same session.
+riskans() { printf '{"tier-gauge":{"tier":{"choice":"ordinary","confidence":0.3},"risky":{"noul":%s},"names_lane_tree":{"noul":0.9},"orders_milestones":{"noul":0.9},"inlines_board_snippets":{"noul":0.9}}}' "$1"; }
+tgr() { local r=$1; shift; OUT=$(PATH="$PLUGIN/scripts:$PATH" HERDR_ORG_ROOT="$TMP/org" JEV_STUB_ANSWERS="$(stub "$(riskans "$r")")" sh "$TG" --todo "$@" 2>"$TMP/err"); RC=$?; ERR=$(cat "$TMP/err"); }
+tgr 0.71 lane-r --model sonnet
+if [ $RC -eq 0 ] && [ "$OUT" = "TIER-GAUGE: jev-1.13.0 tier=ordinary conf=0.3 risky=0.71 requested=default verdict=warn source=bounce upgrade=advised" ] && printf '%s' "$ERR" | grep -qF 'bounce DIGEST lands on a high-risk surface (risky 0.71 >= 0.7)'; then ok "#15 bounce, risky 0.71 >= 0.7, sonnet: upgrade=advised (exact verdict line)"; else bad "#15 bounce risky sonnet" "rc=$RC out=$OUT err=$ERR"; fi
+tgr 0.93 lane-r
+if [ $RC -eq 0 ] && printf '%s' "$OUT" | grep -q 'requested=default verdict=warn source=bounce upgrade=advised$'; then ok "#15 bounce, risky 0.93, no --model (default tier): upgrade=advised"; else bad "#15 bounce default" "rc=$RC out=$OUT"; fi
+tgr 0.93 lane-r --model opus
+if [ $RC -eq 0 ] && [ "$OUT" = "TIER-GAUGE: jev-1.13.0 tier=ordinary conf=0.3 risky=0.93 requested=top verdict=warn source=bounce" ]; then ok "#15 bounce, risky 0.93, opus (top): no upgrade=advised, the L10 warning only"; else bad "#15 bounce opus" "rc=$RC out=$OUT"; fi
+tgr 0.54 lane-r --model sonnet
+if [ $RC -eq 0 ] && [ "$OUT" = "TIER-GAUGE: jev-1.13.0 tier=ordinary conf=0.3 risky=0.54 requested=default verdict=ok source=bounce" ]; then ok "#15 bounce, risky 0.54 < 0.7: unchanged (verdict=ok, no upgrade)"; else bad "#15 bounce low risk" "rc=$RC out=$OUT"; fi
+tgr 0.93 lane-p --model sonnet
+if [ $RC -eq 0 ] && printf '%s' "$OUT" | grep -q 'risky=0.93 requested=default verdict=warn source=body' && ! printf '%s' "$OUT" | grep -q 'upgrade=advised' && printf '%s' "$ERR" | grep -q 'MANDATORY-REVIEW'; then ok "#15 non-bounce (fresh brief), risky 0.93: unchanged (L10 warning, no upgrade=advised)"; else bad "#15 non-bounce" "rc=$RC out=$OUT err=$ERR"; fi
+tgr 0.93 lane-r --model haiku
+if [ $RC -eq 3 ] || printf '%s' "$OUT" | grep -q 'upgrade=advised'; then ok "#15 bounce, risky 0.93, haiku: never silently ok (refused or advised)"; else bad "#15 bounce haiku" "rc=$RC out=$OUT"; fi
 
 OUT=$(sh "$TG" --brief-file "$TMP/brief.md" --model haiku 2>"$TMP/err"); RC=$?
 if [ $RC -eq 0 ] && printf '%s' "$OUT" | grep -q 'verdict=ungauged'; then ok "no key: ungauged, exit 0, never refuses"; else bad "ungauged" "rc=$RC out=$OUT"; fi

@@ -47,11 +47,16 @@
 # Policy lives HERE, in code, so a threshold change is a one-line diff:
 #   requested cheap  AND tier != mechanical AND conf >= downgrade_bar  -> refuse
 #   tier == hard AND conf >= upgrade_bar AND requested != top          -> warn, upgrade=advised
+#   source == bounce AND risky >= thresholds.risky AND requested != top -> warn, upgrade=advised
 #   risky >= thresholds.risky                                          -> warn (L10 review gate likely mandatory)
 #   any lint noul < thresholds.lint                                    -> warn (brief template item missing)
 # Never auto-upgrades: an upgrade is an explicit, filed act (L17). The verdict
-# line carries `upgrade=advised` on the hard-brief warning, and dispatch-worker
-# stops there until the orchestrator chooses --upgrade-reason or --keep-tier.
+# line carries `upgrade=advised` on the hard-brief warning and on a high-risk
+# bounce (marketplace#15: a DIGEST reads `ordinary` because the fix list is
+# precise, but tier cannot see that the surface it lands on is risky; risky
+# already measures that), and dispatch-worker stops there until the
+# orchestrator chooses --upgrade-reason or --keep-tier. Fresh briefs keep the
+# tier rule alone.
 # A review lane (the reviewer-brief header, or a rev-/rev2- todo) posts ONE
 # report by design, so the milestone-comments lint item is skipped for it.
 set -u
@@ -164,6 +169,8 @@ if [ "$REQ" = cheap ] && [ "$TIER" != mechanical ] && ge "$CONF" "$T_DOWN"; then
   VERDICT=refuse
 elif [ "$TIER" = hard ] && ge "$CONF" "$T_UP" && [ "$REQ" != top ]; then
   VERDICT=warn; ADVISED=1; WARN="brief reads as HARD (conf $CONF >= $T_UP) and the lane is not on the top tier; dispatch-worker stops here: pass --model opus --upgrade-reason \"...\" or --keep-tier \"<why>\" (L17)"
+elif [ "$SOURCE" = bounce ] && ge "$RISKY" "$T_RISK" && [ "$REQ" != top ]; then
+  VERDICT=warn; ADVISED=1; WARN="bounce DIGEST lands on a high-risk surface (risky $RISKY >= $T_RISK) and the lane is not on the top tier; dispatch-worker stops here: pass --model opus --upgrade-reason \"...\" or --keep-tier \"<why>\" (L17, marketplace#15)"
 fi
 if ge "$RISKY" "$T_RISK"; then
   [ "$VERDICT" = ok ] && VERDICT=warn

@@ -376,14 +376,15 @@ if [ -n "$TODO" ] && [ "$NO_GAUGE" -eq 0 ] && [ -x "$TG" ]; then
     GAUGE=""
   fi
 fi
-# A HARD brief below the top tier is a choice the orchestrator makes before
-# the pane exists, never a warning read after the worker has started.
+# A HARD brief, or a bounce DIGEST on a high-risk surface (marketplace#15),
+# below the top tier is a choice the orchestrator makes before the pane
+# exists, never a warning read after the worker has started.
 # The filing names both the model kept and the brief's measured tier, so one
 # format serves the gauge stop and a --relaunch (brief_tier=ungauged there).
 BRIEF_TIER=$(printf '%s' "$GAUGE" | sed -n 's/.* tier=\([a-z]*\).*/\1/p')
 case "$GAUGE" in
   *"upgrade=advised"*)
-    [ -n "$KEEP_TIER" ] || { echo "dispatch-worker: tier-gauge reads the brief as HARD below the top tier ($GAUGE): pass --model opus --upgrade-reason \"<why>\" or --keep-tier \"<why>\" (L17)." >&2; exit 2; }
+    [ -n "$KEEP_TIER" ] || { echo "dispatch-worker: tier-gauge advises an upgrade below the top tier (a HARD brief, or a bounce on a high-risk surface) ($GAUGE): pass --model opus --upgrade-reason \"<why>\" or --keep-tier \"<why>\" (L17)." >&2; exit 2; }
     ;;
 esac
 [ -n "$KEEP_TIER" ] && MARKERS="${MARKERS:+$MARKERS }[TIER-KEPT: model=$MODEL brief_tier=${BRIEF_TIER:-ungauged}, $KEEP_TIER]"

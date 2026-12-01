@@ -364,6 +364,19 @@ dw --name lane-r --todo lane-r --cwd "$TMP/nowhere" --replacer --no-gauge
 [ $RC -eq 2 ] && printf '%s' "$ERR" | grep -q 'git' && [ ! -s "$HERDR_STUB_LOG" ] && ok "--replacer on a --cwd that is no git tree: refused (exit 2), no tip to name" || bad "replacer no git" "rc=$RC err=$ERR"
 JEV_STUB_ANSWERS="$(stub "$ANS_HARD")" dw --name lane-r --todo lane-r --cwd "$RLANE" --replacer --keep-tier "precise fix list" -- --permission-mode bypassPermissions
 if [ $RC -eq 0 ] && printf '%s' "$OUT" | jq -e '.replacer == true and (.gauge | test("source=bounce"))' >/dev/null && sh "$PLUGIN/scripts/board" get lane-r | grep -q 'TIER-KEPT: model=sonnet brief_tier=hard, precise fix list'; then ok "--replacer + gauge + --keep-tier: gauged on the bounce, [TIER-KEPT] filed"; else bad "replacer keep-tier" "rc=$RC out=$OUT err=$ERR"; fi
+# marketplace#15: a bounce DIGEST (tier ordinary) on a high-risk surface stops
+# the dispatch below the top tier, exactly like a hard brief.
+riskb() { printf '{"tier-gauge":{"tier":{"choice":"ordinary","confidence":0.3},"risky":{"noul":%s},"names_lane_tree":{"noul":0.9},"orders_milestones":{"noul":0.9},"inlines_board_snippets":{"noul":0.9}}}' "$1"; }
+JEV_STUB_ANSWERS="$(stub "$(riskb 0.93)")" dw --name lane-r --todo lane-r --cwd "$RLANE" --replacer -- --permission-mode bypassPermissions
+[ $RC -eq 2 ] && printf '%s' "$ERR" | grep -qF 'tier-gauge advises an upgrade below the top tier' && printf '%s' "$ERR" | grep -qF 'risky=0.93 requested=default verdict=warn source=bounce upgrade=advised' && ! grep -q 'pane split' "$HERDR_STUB_LOG" && ok "#15 replacer on a bounce, risky 0.93, sonnet: stopped (exit 2) before any pane" || bad "#15 bounce stop" "rc=$RC err=$ERR log=$(cat "$HERDR_STUB_LOG")"
+JEV_STUB_ANSWERS="$(stub "$(riskb 0.93)")" dw --name lane-r --todo lane-r --cwd "$RLANE" --replacer --keep-tier "fix list is exact" -- --permission-mode bypassPermissions
+[ $RC -eq 0 ] && sh "$PLUGIN/scripts/board" get lane-r | grep -qF '[TIER-KEPT: model=sonnet brief_tier=ordinary, fix list is exact]' && ok "#15 same with --keep-tier: dispatched, [TIER-KEPT: model=sonnet brief_tier=ordinary, fix list is exact] filed" || bad "#15 bounce keep" "rc=$RC err=$ERR"
+JEV_STUB_ANSWERS="$(stub "$(riskb 0.93)")" dw --name lane-r --todo lane-r --cwd "$RLANE" --replacer --model opus --upgrade-reason "key storage surface" -- --permission-mode bypassPermissions
+[ $RC -eq 0 ] && ! printf '%s' "$OUT" | jq -e '.gauge | test("upgrade=advised")' >/dev/null && ok "#15 same on opus with --upgrade-reason: no stop" || bad "#15 bounce opus" "rc=$RC out=$OUT err=$ERR"
+JEV_STUB_ANSWERS="$(stub "$(riskb 0.54)")" dw --name lane-r --todo lane-r --cwd "$RLANE" --replacer -- --permission-mode bypassPermissions
+[ $RC -eq 0 ] && ! printf '%s' "$OUT" | jq -e '.gauge | test("upgrade=advised")' >/dev/null && ok "#15 bounce, risky 0.54 (below 0.7): dispatched unchanged" || bad "#15 bounce low" "rc=$RC err=$ERR"
+JEV_STUB_ANSWERS="$(stub "$(riskb 0.93)")" dw --name lane-a --todo lane-a -- --permission-mode bypassPermissions
+[ $RC -eq 0 ] && printf '%s' "$OUT" | jq -e '.gauge | test("source=body") and (test("upgrade=advised") | not)' >/dev/null && ok "#15 fresh brief (no bounce), risky 0.93: dispatched unchanged" || bad "#15 fresh risky" "rc=$RC out=$OUT err=$ERR"
 HERDR_STUB_TRUST=1 dw --name lane-r --todo lane-r --cwd "$RLANE" --replacer --no-gauge --accept-trust --model opus --upgrade-reason "approach was wrong twice" -- --permission-mode bypassPermissions
 S=$(startline)
 if [ $RC -eq 0 ] && printf '%s' "$OUT" | jq -e '.replacer == true and .model == "opus" and .trust == "accepted"' >/dev/null && printf '%s' "$S" | grep -q -- '--model opus' && printf '%s' "$S" | grep -q 'herdr-replacer' && sh "$PLUGIN/scripts/board" get lane-r | grep -q 'MODEL: opus, approach was wrong twice'; then ok "--replacer + --model + --upgrade-reason + --accept-trust: all still apply"; else bad "replacer flags" "rc=$RC out=$OUT err=$ERR"; fi
