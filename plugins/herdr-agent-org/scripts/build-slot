@@ -95,6 +95,13 @@ while ! { mkdir "$LOCK" 2>/dev/null && ( set -C; echo $$ > "$LOCK/pid" ) 2>/dev/
   # filesystem report, so a BSD-first chain never fell back on Linux and the
   # age check below died on "Illegal number" (CI ubuntu, 2026-11-30).
   now=$(date +%s); mt=$(stat -c %Y "$LOCK" 2>/dev/null || stat -f %m "$LOCK" 2>/dev/null || echo "$now")
+  # A pid-less lock older than the grace is nobody's (#24 m2): the holder died
+  # between mkdir and the pid write, or a reclaimer moved the dir back empty.
+  # `dead` with an empty pid, not `stale` (that re-tests STALE and puts it back).
+  if [ -z "${pid:-}" ] && [ $((now - mt)) -gt "${BUILD_SLOT_PIDLESS_GRACE:-30}" ]; then
+    reclaim dead ""
+    continue
+  fi
   if [ $((now - mt)) -gt "$STALE" ]; then
     reclaim stale "${pid:-}"   # stale beyond TTL
     continue
@@ -106,7 +113,9 @@ while ! { mkdir "$LOCK" 2>/dev/null && ( set -C; echo $$ > "$LOCK/pid" ) 2>/dev/
   sleep 5
 done
 echo $$ > "$LOCK/pid"
-trap 'rm -rf "$LOCK"' EXIT INT TERM
+# Release ONLY an owned lock (#24 m1): if this lock was displaced (reclaim race,
+# exit 4 path) and another caller now holds the slot, its live lock stays.
+trap '[ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$LOCK"' EXIT INT TERM
 # The marker is re-tested and written once the slot is held: a refused or
 # abandoned wait never spends the lane's one check, and of two calls that
 # queued together only the first to hold the lock runs (review M4).
