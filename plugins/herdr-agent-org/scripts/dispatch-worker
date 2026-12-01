@@ -573,6 +573,46 @@ close_split() {
 trap close_split EXIT
 trap 'exit 130' INT TERM
 
+# marketplace#29: is a live Claude TUI (or its folder-trust dialog) in the
+# frame read after a start timeout? Prints "agent" or nothing. Counts a row
+# only by its SHAPE, after leading spaces: a permission-mode footer (bypass,
+# accept edits, plan; real accept-edits frame pinned in the tests), the
+# default footer `? for shortcuts`, a spinner row with `esc to interrupt`, the
+# banner behind its glyph (`▗ ▗ ▖ ▖  Claude Code v2.1.333` in v2.1.333,
+# `│ ✻ Welcome to Claude Code` earlier), or a trust-dialog row (the real
+# dialog draws ONLY the selected option, so `❯ No, exit` stands alone).
+# A row that is the echo of the typed launch line never counts: from the row
+# where `claude` starts the typed text, each following row whose text (spaces
+# ignored: a wrap trims them) continues the typed text is echo, while an
+# interleaved row (Restored session) is skipped without ending the echo.
+# With no launch row in view, any row whose text lies inside the typed text
+# is treated as echo.
+frame_seen() {
+  fs_typed=$(printf 'claude %s %s' "$EXTRA_ARGS" "'$(printf '%s' "$2" | sed "s/'/'\\\\''/g")'" | tr -d ' \t\n')
+  printf '%s\n' "$1" | DW_TYPED=$fs_typed awk '
+    function shape(r) {
+      sub(/^[ \t]+/, "", r)
+      if (index(r, "? for shortcuts") == 1) return 1
+      if (index(r, "⏵⏵ bypass permissions on") == 1 || index(r, "⏵⏵ accept edits on") == 1 || index(r, "⏸ plan mode on") == 1) return 1
+      if (index(r, "Quick safety check:") == 1 || index(r, "Enter to confirm · Esc to cancel") == 1) return 1
+      if (index(r, "❯ Yes, I trust this folder") == 1 || index(r, "❯ No, exit") == 1) return 1
+      if (index(r, "esc to interrupt") && r ~ /^(✻|✽|✶|✳|✢|·|\*) /) return 1
+      if ((index(r, "Welcome to Claude Code") || r ~ /Claude Code v[0-9]/) && r ~ /^(│|╭|▐|▗|▘|▝|▛|▜|✻)/) return 1
+      return 0
+    }
+    BEGIN { t = ENVIRON["DW_TYPED"]; pos = -1; hit = 0 }
+    {
+      c = $0; gsub(/[ \t\r]/, "", c)
+      if (c == "") next
+      j = index(c, "claude")
+      if (j && index(t, substr(c, j)) == 1) { pos = length(c) - j + 1; next }
+      if (pos >= 0 && pos < length(t) && index(substr(t, pos + 1), c) == 1) { pos += length(c); next }
+      if (pos < 0 && index(t, c)) next
+      if (shape($0)) { hit = 1; exit }
+    }
+    END { if (hit) print "agent" }'
+}
+
 ATTEMPT=1
 while :; do
   split_json=$($HERDR "$@") || split_json=""
@@ -629,24 +669,19 @@ while :; do
     *"timed out"*)
       dead=$pane_id
       frame=$($HERDR pane read "$dead" --source visible --lines 40 --format text 2>/dev/null) || frame=""
-      # Review F1 (bounce 1): the visible frame also holds the shell's echo of
-      # the typed launch line, `claude ... '<pointer>'` (herdr quotes each ' as
-      # '\''), wrapped over several rows. A pointer that names "Claude Code"
-      # or "esc to interrupt" must not make a bare shell read as an agent, so
-      # the rows are joined, the quoted pointer is cut out, and only TUI-shaped
-      # markers count (they still hold when restore output interleaves into
-      # the echo and the cut misses).
-      scan=$(printf '%s' "$frame" | tr -d '\n')
-      typed="'$(printf '%s' "$PROMPT" | tr -d '\n' | sed "s/'/'\\\\''/g")'"
-      while [ -n "$PROMPT" ]; do
-        case "$scan" in *"$typed"*) scan="${scan%%"$typed"*}${scan#*"$typed"}" ;; *) break ;; esac
-      done
-      case "$scan" in
-        *"? for shortcuts"*|*"esc to interrupt"*|*"bypass permissions on"*|*"Welcome to Claude Code"*|*"Claude Code v"[0-9]*|*"trust this folder"*) seen="agent" ;;
+      # Review F1 (bounce 1) + marketplace#29: the visible frame also holds the
+      # shell's echo of the typed launch line, `claude ... '<pointer>'` (herdr
+      # quotes each ' as '\''), hard-cut at the pane width, sometimes with
+      # session-restore output interleaved or a row's trailing space trimmed.
+      # A pointer naming "? for shortcuts" or "esc to interrupt" must not make
+      # a bare shell read as an agent, so frame_seen counts only TUI ROW shapes
+      # and never a row that is part of that echo.
+      seen=$(frame_seen "$frame" "$PROMPT")
+      [ -n "$seen" ] || seen="bare shell, no agent"
+      case "$seen" in agent) ;; *) case "$frame" in
         *"Restored session"*) seen="Restored session, no agent" ;;
         "") seen="frame unreadable" ;;
-        *) seen="bare shell, no agent" ;;
-      esac
+      esac ;; esac
       why_txt="agent start timed out on pane $dead (launch line $(launch_len "$PROMPT") bytes, budget $LAUNCH_MAX; pane shows: $seen): $(printf '%s' "$start_out" | tr '\n' ' ' | cut -c1-200)"
       if [ "$seen" = agent ]; then
         # A live agent must not be killed: leave the pane, disarm the trap.

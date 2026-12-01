@@ -271,6 +271,46 @@ if [ $RC -eq 0 ] && [ "$(grep -c '^agent start' "$HERDR_STUB_LOG")" = 2 ] && [ "
 HERDR_STUB_PANE_FRAME="$(printf '%s\n' "xve@mac mkt % claude --permission-mode bypassPermissions 'you own todo lane-a: fix the Claude Code hook'" '╭───╮' '│ ✻ Welcome to Claude Code │' '> ' '  ⏵⏵ bypass permissions on (shift+tab to cycle)')" HERDR_STUB_START=timeout dw --name lane-a --todo lane-a --no-gauge --prompt "you own todo lane-a: fix the Claude Code hook" -- --permission-mode bypassPermissions
 fl=$(lastc 'DISPATCH-FAILED')
 if [ $RC -eq 1 ] && [ "$(grep -c '^agent start' "$HERDR_STUB_LOG")" = 1 ] && ! grep -q '^pane close' "$HERDR_STUB_LOG" && printf '%s' "$fl" | grep -qF 'an agent is visible in pane w1:p9, NOT retried and NOT closed'; then ok "#18 F1 real TUI behind a marker-word pointer: still a live agent, NOT closed"; else bad "#18 F1 real TUI" "rc=$RC err=$ERR fl=$fl log=$(cat "$HERDR_STUB_LOG")"; fi
+# marketplace#29 F6: a bare PHRASE from the pointer must not read as a live
+# agent when the echo cut misses. Only a footer/banner/dialog ROW shape counts,
+# and a row whose text (spaces ignored) is part of the typed launch line is the
+# echo, never the TUI. P1: restore output interleaved into the echo, the
+# continuation row starting with "? for shortcuts".
+P29="you own todo lane-a: check the ? for shortcuts footer and the esc to interrupt spinner"
+HERDR_STUB_PANE_FRAME="$(printf '%s\n' "xve@mac mkt % claude --permission-mode bypassPermissions --model sonnet --effort medium 'you own todo lane-a: check the" 'Restored session: Fri Oct 31 09:12:44 CET 2026' " ? for shortcuts footer and the esc to interrupt spinner'" 'xve@mac mkt % ')" HERDR_STUB_START=timeout-once dw --name lane-a --todo lane-a --no-gauge --prompt "$P29" -- --permission-mode bypassPermissions
+rt=$(lastc 'DISPATCH-RETRY')
+if [ $RC -eq 0 ] && [ "$(grep -c '^agent start' "$HERDR_STUB_LOG")" = 2 ] && [ "$(grep -c '^pane close w1:p9' "$HERDR_STUB_LOG")" = 1 ] && printf '%s' "$rt" | grep -qF '**[DISPATCH-RETRY: w1:p9, Restored session, no agent]**'; then ok "#29 F6 P1 interleaved echo, row starting with a footer phrase: bare shell, closed + retried once"; else bad "#29 F6 P1 interleaved" "rc=$RC err=$ERR rt=$rt log=$(cat "$HERDR_STUB_LOG")"; fi
+# P2: soft wrap with the trailing space trimmed, so the joined rows lose a
+# space and the quoted-pointer cut misses.
+HERDR_STUB_PANE_FRAME="$(printf '%s\n' "xve@mac mkt % claude --permission-mode bypassPermissions --model sonnet --effort medium 'you own todo lane-a: check the ? for" "shortcuts footer and the" "esc to interrupt spinner'" 'xve@mac mkt % ')" HERDR_STUB_START=timeout-once dw --name lane-a --todo lane-a --no-gauge --prompt "$P29" -- --permission-mode bypassPermissions
+rt=$(lastc 'DISPATCH-RETRY')
+if [ $RC -eq 0 ] && [ "$(grep -c '^agent start' "$HERDR_STUB_LOG")" = 2 ] && [ "$(grep -c '^pane close w1:p9' "$HERDR_STUB_LOG")" = 1 ] && printf '%s' "$rt" | grep -qF '**[DISPATCH-RETRY: w1:p9, bare shell, no agent]**'; then ok "#29 F6 P2 trimmed soft wrap, row starting with esc to interrupt: bare shell, closed + retried once"; else bad "#29 F6 P2 trimmed wrap" "rc=$RC err=$ERR rt=$rt log=$(cat "$HERDR_STUB_LOG")"; fi
+# REAL FRAMES (marketplace#29), captured 2026-12-01 from herdr 0.7.5
+# `pane read --format text` on Claude Code v2.1.333 in a pane split for the
+# probe and closed after; paths and host redacted, trailing spaces trimmed.
+FX="$HERE/fixtures"
+# A bare shell holding a real 262-column hard-wrapped echo of a pointer that
+# names all three phrases (typed with `:` so no claude started).
+PFX="you own todo probe-lane: check the trust this folder dialog, the ? for shortcuts footer and the esc to interrupt spinner. aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr ssss tttt uuuu vvvv wwww xxxx yyyy zzzz again the ? for shortcuts footer and the esc to interrupt spinner and the trust this folder dialog; aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr ssss tttt uuuu vvvv wwww xxxx yyyy zzzz end of probe."
+for fx in frame-bare-shell frame-bare-shell-wrapped; do
+  HERDR_STUB_PANE_FRAME="$(cat "$FX/$fx.txt")" HERDR_STUB_START=timeout-once dw --name lane-a --todo lane-a --no-gauge --prompt "$PFX" -- --permission-mode bypassPermissions
+  rt=$(lastc 'DISPATCH-RETRY')
+  if [ $RC -eq 0 ] && [ "$(grep -c '^agent start' "$HERDR_STUB_LOG")" = 2 ] && [ "$(grep -c '^pane close w1:p9' "$HERDR_STUB_LOG")" = 1 ] && printf '%s' "$rt" | grep -qF '**[DISPATCH-RETRY: w1:p9, bare shell, no agent]**'; then ok "#29 real $fx: bare shell, closed + retried once"; else bad "#29 real $fx" "rc=$RC err=$ERR rt=$rt log=$(cat "$HERDR_STUB_LOG")"; fi
+done
+# P5 + the trust dialog: a live agent whose banner scrolled off (accept-edits
+# footer only), the full start, and the trust dialog with No preselected (it
+# renders only the selected row, so no "trust this folder" text).
+for fx in frame-accept-edits-visible frame-accept-edits-recent frame-trust-no; do
+  HERDR_STUB_PANE_FRAME="$(cat "$FX/$fx.txt")" HERDR_STUB_START=timeout dw --name lane-a --todo lane-a --no-gauge -- --permission-mode acceptEdits
+  fl=$(lastc 'DISPATCH-FAILED')
+  if [ $RC -eq 1 ] && [ "$(grep -c '^agent start' "$HERDR_STUB_LOG")" = 1 ] && ! grep -q '^pane close' "$HERDR_STUB_LOG" && printf '%s' "$fl" | grep -qF 'pane shows: agent)' && printf '%s' "$fl" | grep -qF 'an agent is visible in pane w1:p9, NOT retried and NOT closed'; then ok "#29 real $fx: live agent, NOT retried, NOT closed"; else bad "#29 real $fx" "rc=$RC err=$ERR fl=$fl log=$(cat "$HERDR_STUB_LOG")"; fi
+done
+# The echo ends where the typed text ends: a REAL default-mode footer below it
+# still counts even when the pointer names the same phrase (a substring-only
+# echo test would drop it and retry over a live agent).
+HERDR_STUB_PANE_FRAME="$(printf '%s\n' "xve@mac mkt % claude --permission-mode bypassPermissions --model sonnet --effort medium 'you own todo lane-a: check the ? for" " shortcuts footer and the esc to interrupt spinner'" '' '─────' '❯ ' '─────' '  ? for shortcuts')" HERDR_STUB_START=timeout dw --name lane-a --todo lane-a --no-gauge --prompt "$P29" -- --permission-mode bypassPermissions
+fl=$(lastc 'DISPATCH-FAILED')
+if [ $RC -eq 1 ] && [ "$(grep -c '^agent start' "$HERDR_STUB_LOG")" = 1 ] && ! grep -q '^pane close' "$HERDR_STUB_LOG" && printf '%s' "$fl" | grep -qF 'pane shows: agent)'; then ok "#29 real footer below an echo naming the same phrase: live agent, NOT closed"; else bad "#29 footer after echo" "rc=$RC err=$ERR fl=$fl log=$(cat "$HERDR_STUB_LOG")"; fi
 HERDR_STUB_START=bad dw --name lane-a --todo lane-a --no-gauge -- --permission-mode bypassPermissions
 [ $RC -eq 1 ] && [ "$(grep -c '^agent start' "$HERDR_STUB_LOG")" = 1 ] && [ "$(grep -c '^pane close w1:p9' "$HERDR_STUB_LOG")" = 1 ] && ok "deterministic start failure: no retry, the split pane is closed" || bad "start bad" "rc=$RC err=$ERR log=$(cat "$HERDR_STUB_LOG")"
 HERDR_STUB_CLOSE_FAIL=1 HERDR_STUB_START=timeout-once dw --name lane-a --todo lane-a --no-gauge -- --permission-mode bypassPermissions
