@@ -603,35 +603,72 @@ while :; do
     sleep 1
   done
   [ "$start_rc" -eq 0 ] && break
-  # A startup timeout (`timed out waiting for agent startup`: the typed line
-  # never submitted) gets ONE fresh split, with the incident on the board.
+  # START TIMEOUT (marketplace#18): `timed out waiting for agent startup`, seen
+  # when the fresh pane's shell was still restoring its session (`Restored
+  # session: <date>` interleaved with the typed claude line). The pane it
+  # created is read ONCE (never typed into, L11):
+  #   a live agent shows (Claude TUI or its trust dialog): NOT retried and NOT
+  #     closed, since closing would kill the worker that did start;
+  #     [DISPATCH-FAILED: <pane>, ...], exit 1;
+  #   anything else (Restored session, a bare shell, an unreadable frame):
+  #     first attempt closes that pane and retries ONCE in a fresh split,
+  #     filing [DISPATCH-RETRY: <pane>, <why>]; a second timeout closes its
+  #     pane the same way (a failed close names the stray pane, 0.1.11 I2;
+  #     orchestrator ruling on relay 2245: no orphan split survives), files
+  #     [DISPATCH-FAILED: <pane>, ...], exit 1.
   case "$start_out" in
     *"timed out"*)
-      if [ "$ATTEMPT" -eq 1 ]; then
-        dead=$pane_id
-        why_txt="agent start timed out on pane $dead (launch line $(launch_len "$PROMPT") bytes, budget $LAUNCH_MAX): $(printf '%s' "$start_out" | tr '\n' ' ' | cut -c1-200)"
-        close_split
-        # The INCIDENT is written after the close and carries its real outcome.
-        if [ -n "$CLOSE_FAILED" ]; then
-          if [ -n "$TODO" ] && [ -n "$BOARD" ]; then
-            "$BOARD" comment "$TODO" "**[INCIDENT]** dispatch-worker: $why_txt; pane $dead NOT closed (herdr pane close failed), no retry" >/dev/null 2>&1 || true
-          fi
-          echo "dispatch-worker: agent start timed out on pane $dead and herdr pane close $dead failed: NOT retrying, since a claude that starts late in that pane holds the same pointer (two workers on one todo). Close pane $dead by hand, then re-dispatch." >&2
-          # Review I2-r2: a relaunch already reaped its old pane; file it.
-          [ -n "$OLD_PANE" ] && relaunch_failed "agent start timed out on pane $dead; pane $dead NOT closed: herdr pane close failed" "$dead"
-          exit 1
-        fi
-        echo "dispatch-worker: agent start timed out on pane $dead; closed it, retrying ONCE in a fresh split: $start_out" >&2
+      dead=$pane_id
+      frame=$($HERDR pane read "$dead" --source visible --lines 40 --format text 2>/dev/null) || frame=""
+      case "$frame" in
+        *"? for shortcuts"*|*"esc to interrupt"*|*"bypass permissions"*|*"Claude Code"*|*"trust this folder"*) seen="agent" ;;
+        *"Restored session"*) seen="Restored session, no agent" ;;
+        "") seen="frame unreadable" ;;
+        *) seen="bare shell, no agent" ;;
+      esac
+      why_txt="agent start timed out on pane $dead (launch line $(launch_len "$PROMPT") bytes, budget $LAUNCH_MAX; pane shows: $seen): $(printf '%s' "$start_out" | tr '\n' ' ' | cut -c1-200)"
+      if [ "$seen" = agent ]; then
+        # A live agent must not be killed: leave the pane, disarm the trap.
+        STARTED=1
+        left="an agent is visible in pane $dead, NOT retried and NOT closed"
         if [ -n "$TODO" ] && [ -n "$BOARD" ]; then
-          "$BOARD" comment "$TODO" "**[INCIDENT]** dispatch-worker: $why_txt; pane closed, retrying once in a fresh split" >/dev/null 2>&1 || true
+          "$BOARD" comment "$TODO" "**[DISPATCH-FAILED: $dead]** dispatch-worker: $why_txt; $left" >/dev/null 2>&1 || true
         fi
-        # The name is still bound to the dead pane for a beat (same wait as
-        # --relaunch): start the retry only once herdr has released it.
-        i=0
-        while [ "$i" -lt 10 ] && $HERDR agent get "$NAME" >/dev/null 2>&1; do sleep 1; i=$((i + 1)); done
-        ATTEMPT=2
-        continue
+        echo "dispatch-worker: [DISPATCH-FAILED: $dead] $why_txt; $left. Read it (herdr pane read $dead --source visible) and decide by hand before any re-dispatch." >&2
+        [ -n "$OLD_PANE" ] && relaunch_failed "agent start timed out on pane $dead; $left" "$dead"
+        exit 1
       fi
+      if [ "$ATTEMPT" -eq 2 ]; then
+        close_split
+        if [ -n "$CLOSE_FAILED" ]; then left="second attempt; pane $dead NOT closed: herdr pane close failed, close it by hand"; else left="second attempt; pane $dead closed, no third try"; fi
+        if [ -n "$TODO" ] && [ -n "$BOARD" ]; then
+          "$BOARD" comment "$TODO" "**[DISPATCH-FAILED: $dead]** dispatch-worker: $why_txt; $left" >/dev/null 2>&1 || true
+        fi
+        echo "dispatch-worker: [DISPATCH-FAILED: $dead] $why_txt; $left." >&2
+        [ -n "$OLD_PANE" ] && relaunch_failed "agent start timed out twice; $left" "${CLOSE_FAILED:-}"
+        exit 1
+      fi
+      close_split
+      # The filing is written after the close and carries its real outcome.
+      if [ -n "$CLOSE_FAILED" ]; then
+        if [ -n "$TODO" ] && [ -n "$BOARD" ]; then
+          "$BOARD" comment "$TODO" "**[INCIDENT]** dispatch-worker: $why_txt; pane $dead NOT closed (herdr pane close failed), no retry" >/dev/null 2>&1 || true
+        fi
+        echo "dispatch-worker: agent start timed out on pane $dead and herdr pane close $dead failed: NOT retrying, since a claude that starts late in that pane holds the same pointer (two workers on one todo). Close pane $dead by hand, then re-dispatch." >&2
+        # Review I2-r2: a relaunch already reaped its old pane; file it.
+        [ -n "$OLD_PANE" ] && relaunch_failed "agent start timed out on pane $dead; pane $dead NOT closed: herdr pane close failed" "$dead"
+        exit 1
+      fi
+      echo "dispatch-worker: [DISPATCH-RETRY: $dead, $seen] agent start timed out; closed it, retrying ONCE in a fresh split: $start_out" >&2
+      if [ -n "$TODO" ] && [ -n "$BOARD" ]; then
+        "$BOARD" comment "$TODO" "**[DISPATCH-RETRY: $dead, $seen]** dispatch-worker: $why_txt; pane closed, retrying once in a fresh split" >/dev/null 2>&1 || true
+      fi
+      # The name is still bound to the dead pane for a beat (same wait as
+      # --relaunch): start the retry only once herdr has released it.
+      i=0
+      while [ "$i" -lt 10 ] && $HERDR agent get "$NAME" >/dev/null 2>&1; do sleep 1; i=$((i + 1)); done
+      ATTEMPT=2
+      continue
       ;;
   esac
   how="agent start failed on pane $pane_id"
