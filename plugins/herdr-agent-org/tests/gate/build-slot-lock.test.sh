@@ -137,6 +137,51 @@ release "$H"
 wait "$W1"; r1=$?; wait "$W2"; r2=$?
 [ "$r1$r2" = 00 ] && [ "$(runs)" = 2 ] && ! grep -q OVERLAP "$CARGO_LOG" && ok "a mkdir that does not exclude (ubuntu-26.04): the O_EXCL pid file still lets one waiter in at a time" || bad "lax mkdir" "r1=$r1 r2=$r2 log=$(cat "$CARGO_LOG")"
 
+# 7. Owned-lock release (#24 m1): a holder whose lock was displaced and is now
+#    another live caller's must not delete it on exit (the A/C/D cascade).
+cat >"$TMP/bin/cargo" <<'EOF'
+#!/bin/sh
+sleep 2
+echo "cargo $*" >>"$CARGO_LOG"
+EOF
+: >"$CARGO_LOG"
+rm -rf "$BUILD_SLOT_LOCK" "$BUILD_SLOT_LOCK".reclaim.*
+$BS_SH "$BS" cargo check >/dev/null 2>/dev/null & A=$!
+sleep 1
+sleep 300 >/dev/null 2>&1 & C=$!; PIDS="$PIDS $C"
+echo "$C" >"$BUILD_SLOT_LOCK/pid"   # C now owns the slot; A is displaced
+wait "$A"; RC=$?
+cpid=$(cat "$BUILD_SLOT_LOCK/pid" 2>/dev/null)
+[ $RC -eq 0 ] && [ -d "$BUILD_SLOT_LOCK" ] && [ "$cpid" = "$C" ] && ok "a displaced holder's exit leaves another live owner's lock in place (#24 m1)" || bad "owned release" "rc=$RC lockpid=$cpid want=$C"
+kill "$C" 2>/dev/null; wait "$C" 2>/dev/null
+rm -rf "$BUILD_SLOT_LOCK"
+# the normal release still removes the holder's own lock
+: >"$CARGO_LOG"
+$BS_SH "$BS" cargo check >/dev/null 2>/dev/null; RC=$?
+[ $RC -eq 0 ] && [ ! -e "$BUILD_SLOT_LOCK" ] && ok "a holder still removes its own lock on exit" || bad "own release" "rc=$RC"
+
+# 8. Pid-less wedge (#24 m2): a pid-less dir nobody holds, older than the
+#    grace, is reclaimed as dead and the call runs.
+cat >"$TMP/bin/cargo" <<'EOF'
+#!/bin/sh
+echo "cargo $*" >>"$CARGO_LOG"
+EOF
+: >"$CARGO_LOG"
+mkdir "$BUILD_SLOT_LOCK"
+BUILD_SLOT_PIDLESS_GRACE=2 $BS_SH "$BS" cargo check >/dev/null 2>"$TMP/b8.err"; RC=$?
+[ $RC -eq 0 ] && [ "$(runs)" = 1 ] && [ ! -e "$BUILD_SLOT_LOCK" ] && ! ls -d "$BUILD_SLOT_LOCK".reclaim.* >/dev/null 2>&1 && ok "a pid-less lock older than BUILD_SLOT_PIDLESS_GRACE is reclaimed and the command runs (#24 m2)" || bad "pidless wedge" "rc=$RC runs=$(runs) err=$(cat "$TMP/b8.err")"
+
+# 9. A fresh pid-less dir inside the grace is waited on, not reclaimed (its
+#    owner may be between mkdir and the pid write).
+: >"$CARGO_LOG"
+mkdir "$BUILD_SLOT_LOCK"
+BUILD_SLOT_PIDLESS_GRACE=300 $BS_SH "$BS" cargo check >/dev/null 2>/dev/null & B=$!
+PIDS="$PIDS $B"
+sleep 2
+early=$(runs)
+[ "$early" = 0 ] && [ -d "$BUILD_SLOT_LOCK" ] && [ ! -e "$BUILD_SLOT_LOCK/pid" ] && ok "a pid-less lock younger than the grace is waited on, not reclaimed (#24 m2)" || bad "pidless fresh" "runs=$early"
+kill "$B" 2>/dev/null; wait "$B" 2>/dev/null
+rm -rf "$BUILD_SLOT_LOCK"
 echo
 echo "build-slot lock: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ] || exit 1
