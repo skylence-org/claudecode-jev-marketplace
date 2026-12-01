@@ -35,8 +35,13 @@ cmd=$(printf '%s' "$input" | jq -r '(.tool_input? // {}) | [(.command? // empty)
 
 # Classify by the PROGRAM each pipeline stage runs, not by substring: a sed,
 # grep, or cat that merely mentions dispatch-worker is not a dispatch. Stages
-# split on | ; & and newlines; quoted strings with whitespace (prompt text) are
-# blanked first so their words are never read as flags; leading VAR=value
+# split on | ; & and newlines OUTSIDE quotes only (0.1.11, review M7: a
+# split before quote handling turned `grep -E 'a|dispatch-worker' f` into a
+# dispatch stage); quote state resets per line, and a backslash escapes the
+# next character outside single quotes. Quoted strings stay intact through the
+# split, because the argv forms arrive @sh-quoted token by token (program
+# name included); within a stage, quoted strings with whitespace (prompt text)
+# are then blanked so their words are never read as flags; leading VAR=value
 # assignments, shell keywords (do then else elif if while until { !) and the
 # prefix commands time / exec / nohup / env (with its VAR=value pairs) are
 # skipped, and ( ) are separators, so a stage inside a loop, a branch, a
@@ -44,7 +49,20 @@ cmd=$(printf '%s' "$input" | jq -r '(.tool_input? // {}) | [(.command? // empty)
 # dispatch typed inside a heredoc BODY is not seen; dispatch-worker's own
 # marker line covers it. `${HERDR_BIN_PATH:-herdr}` counts as herdr. A name or
 # todo that is a shell expansion (`"$n"` in a loop) is no key: recorded as `-`.
-events=$(printf '%s\n' "$cmd" | tr '|;&' '\n\n\n' | awk -v q="'" '
+events=$(printf '%s\n' "$cmd" | awk -v q="'" '
+  {
+    st = ""; out = ""; n = length($0)
+    for (i = 1; i <= n; i++) {
+      ch = substr($0, i, 1)
+      if (ch == "\\" && st != q && i < n) { out = out ch substr($0, i + 1, 1); i++; continue }
+      if (st == "") {
+        if (ch == q || ch == "\"") st = ch
+        else if (ch == "|" || ch == ";" || ch == "&") ch = "\n"
+      } else if (ch == st) st = ""
+      out = out ch
+    }
+    print out
+  }' | awk -v q="'" '
   function bare(s) { gsub("[\"" q "]", "", s); return s }
   {
     gsub(/(^|[ \t])"[^"]*[ \t][^"]*"/, " \"\"")

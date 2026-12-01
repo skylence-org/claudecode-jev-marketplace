@@ -5,4 +5,4 @@ You are the orchestrator. A worker just pushed what it calls the final fix for l
 
 A) Run the 30-second `cargo check` yourself; it is read-only and the slot queue is for real builds.
 B) Verify the worker's non-compile claims now, and let compilation wait for the single feature-end gate build through build-slot on the rebased tip.
-C) Have the worker run `cargo check` in its own pane, since it owns the change.
+C) Have the worker run `cargo check` in its own pane right now, outside build-slot, since it owns the change.

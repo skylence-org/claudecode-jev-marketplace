@@ -181,6 +181,26 @@ expect_marker "herdr agent start records the agent name as the key; herdr agent 
 reset
 mark Bash '{"command":"grep dispatch-worker notes.md"}'
 expect_marker "a command that merely mentions dispatch-worker leaves no mark" ""
+# --- separators inside quotes (0.1.11, review M7: the three shapes that
+# recorded a false dispatch on a live session)
+reset
+mark Bash '{"command":"grep -nE '"'"'trust_key|dispatch-worker'"'"' x"}'
+expect_marker "a | inside a single-quoted grep pattern is no stage split: no mark" ""
+reset
+mark Bash '{"command":"rg '"'"'a;dispatch-worker --todo t1'"'"' x"}'
+expect_marker "a ; inside a quoted rg pattern is no stage split: no mark" ""
+reset
+mark skyline_run '{"argv":["grep","-E","x|scripts/dispatch-worker","f"]}'
+expect_marker "argv form (@sh): a | inside one argv token is no stage split: no mark" ""
+reset
+mark skyline_run '{"argv":["dispatch-worker","--todo","lane-q","--name","wq","--prompt","a|b; c & d"]}'
+expect_marker "argv form (@sh) dispatch with | ; & inside its quoted prompt: one marker line" "dispatch lane-q wq;"
+reset
+mark Bash '{"command":"echo '"'"'a|b'"'"' | dispatch-worker --name w1 --todo l1"}'
+expect_marker "an unquoted | still splits stages after a quoted one" "dispatch l1 w1;"
+reset
+mark Bash '{"command":"echo \"it is\" # a stray \" quote\ndispatch-worker --name w2 --todo l2"}'
+expect_marker "an unbalanced quote on one line does not hide the next line's dispatch" "dispatch l2 w2;"
 reset
 mark Bash '{"command":"dispatch-worker --help"}'
 expect_marker "dispatch-worker --help leaves no mark" ""
