@@ -112,6 +112,31 @@ release "$H"
 wait "$W1"; r1=$?; wait "$W2"; r2=$?
 [ "$r1$r2" = 00 ] && [ "$(runs)" = 2 ] && ! grep -q OVERLAP "$CARGO_LOG" && ok "two waiters, one normal release: both run, never at the same time" || bad "two waiters" "r1=$r1 r2=$r2 log=$(cat "$CARGO_LOG")"
 
+# 6. A mkdir that does not exclude (ubuntu-26.04 CI: two waiters that woke
+#    together both got exit 0 for the same path). Shim: mkdir succeeds
+#    whenever the directory exists afterwards. The O_EXCL pid file still lets
+#    exactly one waiter hold the slot at a time.
+REALMKDIR=$(command -v mkdir)
+mkdir -p "$TMP/laxbin"
+cat >"$TMP/laxbin/mkdir" <<EOF
+#!/bin/sh
+for a; do last=\$a; done
+"$REALMKDIR" "\$@" 2>/dev/null || [ -d "\$last" ]
+EOF
+chmod +x "$TMP/laxbin/mkdir"
+cat >"$TMP/bin/cargo" <<'EOF'
+#!/bin/sh
+if ( set -C; : >"$CARGO_LOG.inside" ) 2>/dev/null; then sleep 0.3; rm -f "$CARGO_LOG.inside"; echo "cargo $*" >>"$CARGO_LOG"; else echo "cargo OVERLAP" >>"$CARGO_LOG"; fi
+EOF
+: >"$CARGO_LOG"
+hold; H=$HPID
+PATH="$TMP/laxbin:$PATH" $BS_SH "$BS" cargo check >/dev/null 2>/dev/null & W1=$!
+PATH="$TMP/laxbin:$PATH" $BS_SH "$BS" cargo check >/dev/null 2>/dev/null & W2=$!
+sleep 1
+release "$H"
+wait "$W1"; r1=$?; wait "$W2"; r2=$?
+[ "$r1$r2" = 00 ] && [ "$(runs)" = 2 ] && ! grep -q OVERLAP "$CARGO_LOG" && ok "a mkdir that does not exclude (ubuntu-26.04): the O_EXCL pid file still lets one waiter in at a time" || bad "lax mkdir" "r1=$r1 r2=$r2 log=$(cat "$CARGO_LOG")"
+
 echo
 echo "build-slot lock: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ] || exit 1
