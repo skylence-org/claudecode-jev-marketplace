@@ -52,7 +52,15 @@
 #     dispatch line or any backlog change still blocks, and an unknown
 #     backlog keeps the 0.1.9 fingerprint. Every evaluated stop writes its
 #     fingerprint before comparing (audit-herdr-pr20 C1); a stop_hook_active
-#     stop exits before that and records nothing (issue #21).
+#     stop exits before that and records nothing.
+#   BACKLOG IDENTITY (0.1.14, issue #21): the backlog part of the fingerprint
+#     is the unconsumed count PLUS the highest unconsumed message id, never
+#     the count alone. A stop_hook_active stop still records nothing (writing
+#     there would settle a NO AWAIT COVERAGE state the continuation itself
+#     created), so a continuation that consumes the blocked-on message and a
+#     NEW message landing before the next stop used to leave the count, and
+#     so the fingerprint, unchanged: the new message got no block. A new
+#     message always carries a higher id, so it always moves the fingerprint.
 command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat)
 active=$(printf '%s' "$input" | jq -r '.stop_hook_active // false')
@@ -75,6 +83,7 @@ ws="${HERDR_WORKSPACE_ID:-${my_ws:-}}"
 if [ -n "$me" ] && [ -f "$relay_db" ] && command -v sqlite3 >/dev/null 2>&1; then
   me_sql=$(printf '%s' "$me" | sed "s/'/''/g")
   backlog=$(sqlite3 -readonly "$relay_db" "SELECT COUNT(*) FROM messages WHERE recipient='$me_sql' AND consumed_at IS NULL;" 2>/dev/null)
+  top_id=$(sqlite3 -readonly "$relay_db" "SELECT COALESCE(MAX(id), 0) FROM messages WHERE recipient='$me_sql' AND consumed_at IS NULL;" 2>/dev/null)
   status_json=$(curl -s -m 2 "http://127.0.0.1:${ORG_RELAY_PORT:-7431}/status" 2>/dev/null)
   if [ -n "$status_json" ]; then
     covered=$(printf '%s' "$status_json" | jq -r --arg a "$me" '.awaiting // [] | if index($a) then 1 else 0 end' 2>/dev/null)
@@ -151,13 +160,17 @@ fi
 cov_fp=""
 [ "$in_flight" = "1" ] && cov_fp="${covered:+-c$covered}"
 case "$backlog" in ''|*[!0-9]*) backlog_known=0 ;; *) backlog_known=1 ;; esac
+# Backlog key: count plus newest unconsumed id (issue #21); an unreadable id
+# leaves the count alone, as before.
+bkey="$backlog"
+case "${top_id:-}" in ''|*[!0-9]*|0) ;; *) [ "$backlog_known" = 1 ] && bkey="$backlog.$top_id" ;; esac
 if [ "$in_flight" = "0" ] && [ -n "$me" ] && [ "$backlog_known" = 1 ]; then
   # DRAINED: at backlog 0, wait lines leave this fingerprint unchanged; at
   # backlog > 0 the whole marker keys it. Dispatch lines and the backlog count
   # always move it. The `d-` prefix never equals an in-flight one.
-  fp="d-$({ if [ "$backlog" = 0 ]; then grep -E ' dispatch( |$)' "$marker"; else cat "$marker"; fi; } 2>/dev/null | cksum | awk '{print $1 "-" $2}')-b$backlog"
+  fp="d-$({ if [ "$backlog" = 0 ]; then grep -E ' dispatch( |$)' "$marker"; else cat "$marker"; fi; } 2>/dev/null | cksum | awk '{print $1 "-" $2}')-b$bkey"
 else
-  fp="$(cksum < "$marker" | awk '{print $1 "-" $2}')${backlog:+-b$backlog}$cov_fp"
+  fp="$(cksum < "$marker" | awk '{print $1 "-" $2}')${bkey:+-b$bkey}$cov_fp"
 fi
 seen="/tmp/claude-herdr-org-sweep-$sid"
 prev=$(cat "$seen" 2>/dev/null)

@@ -364,5 +364,22 @@ expect_out 1 "(E1) /status dead, lane in flight: blocks" "$(run_gate_dead)"
 msgc 2026-10-26T10:05:00Z lane-a doorbell
 expect_out 1 "(E1) /status dead, last lane DONE and consumed: the drain stop blocks" "$(run_gate_dead)"
 expect_out 0 "(E1) /status dead, repeat drained stop: quiet" "$(run_gate_dead)"
+# (X5) issue #21: block at backlog 1, the continuation consumes it (its own
+# stop is stop_hook_active and records nothing), a NEW message lands before the
+# next stop: the count is 1 again, the fingerprint must still move.
+run_gate_active() { printf '{"session_id":"%s","stop_hook_active":true}' "$sid" | sh "$gate"; }
+reset; echo "2026-10-26T10:00:00Z dispatch lane-a w-a" > "$marker"; msg 2026-10-26T10:05:00Z lane-a doorbell
+expect_out 1 "(X5) drained, backlog 1: blocks" "$(run_gate)"
+consume_all
+expect_out 0 "(X5) stop_hook_active continuation stop: passes, records nothing" "$(run_gate_active)"
+msg 2026-10-26T10:10:00Z gate-peer peer; out=$(run_gate)
+expect_out 1 "(X5) a new message after the in-continuation consume (backlog 1 -> 1): blocks" "$out"
+expect_has "RELAY BACKLOG: 1 unconsumed" "(X5) the re-block names the backlog" "$out"
+expect_out 0 "(X5) repeat stop, same message still queued: quiet" "$(run_gate)"
+# in flight variant: same sequence, lane still running and covered
+reset; echo "2026-10-26T10:00:00Z dispatch lane-a w-a" > "$marker"; cover '"orch-test"'; msg 2026-10-26T10:05:00Z gate-peer peer
+expect_out 1 "(X5i) in flight, covered, backlog 1: blocks" "$(run_gate)"
+consume_all; run_gate_active >/dev/null; msg 2026-10-26T10:10:00Z gate-peer peer
+expect_out 1 "(X5i) in flight, consumed in-continuation, new message (1 -> 1): blocks" "$(run_gate)"
 echo "org-stop-gate: $pass passed, $fail failed"
 [ "$fail" = 0 ]
