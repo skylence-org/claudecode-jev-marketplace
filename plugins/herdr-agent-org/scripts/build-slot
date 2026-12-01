@@ -77,9 +77,10 @@ reclaim() {
   exit 4
 }
 # The slot is held only once THIS shell created the pid file with O_EXCL
-# (noclobber). A mkdir alone is not trusted: on ubuntu-26.04 CI two waiters
-# that woke together both got exit 0 from `mkdir` on the same path and both
-# ran (measured 2026-11-30, 3 of 3 replays); the O_EXCL open is the kernel's
+# (noclobber). A mkdir alone is not trusted: on ubuntu-26.04 CI, whose mkdir
+# is uutils coreutils 0.10.0, two waiters that woke together both got exit 0
+# from `mkdir` on the same path and both ran (measured 2026-11-30, 3 of 3
+# replays); the O_EXCL open is the kernel's
 # and lets exactly one through. A waiter that loses it waits like any other.
 while ! { mkdir "$LOCK" 2>/dev/null && ( set -C; echo $$ > "$LOCK/pid" ) 2>/dev/null; }; do
   pid=$(cat "$LOCK/pid" 2>/dev/null || true)
