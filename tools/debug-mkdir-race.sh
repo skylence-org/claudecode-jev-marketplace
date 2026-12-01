@@ -3,7 +3,7 @@
 # build-slot.test.sh `concurrent` case with timestamps on the test side too,
 # and an independent mkdir exclusivity probe.
 ts() { date +%s.%N 2>/dev/null || date +%s; }
-echo "mkdir is: $(command -v mkdir)"; df -T /tmp 2>/dev/null | tail -1 || true
+echo "mkdir is: $(command -v mkdir) $(mkdir --version 2>/dev/null | head -1)"; df -T /tmp 2>/dev/null | tail -1 || true
 BS="$PWD/plugins/herdr-agent-org/scripts/build-slot"
 for round in 1 2 3; do
   TMP=$(mktemp -d)
