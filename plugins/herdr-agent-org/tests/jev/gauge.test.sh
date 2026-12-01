@@ -136,7 +136,7 @@ if [ $RC -eq 0 ] && [ "$OUT" = "TIER-GAUGE: jev-1.13.0 tier=ordinary conf=0.3 ri
 tgr 0.93 lane-p --model sonnet
 if [ $RC -eq 0 ] && printf '%s' "$OUT" | grep -q 'risky=0.93 requested=default verdict=warn source=body' && ! printf '%s' "$OUT" | grep -q 'upgrade=advised' && printf '%s' "$ERR" | grep -q 'MANDATORY-REVIEW'; then ok "#15 non-bounce (fresh brief), risky 0.93: unchanged (L10 warning, no upgrade=advised)"; else bad "#15 non-bounce" "rc=$RC out=$OUT err=$ERR"; fi
 tgr 0.93 lane-r --model haiku
-if [ $RC -eq 3 ] || printf '%s' "$OUT" | grep -q 'upgrade=advised'; then ok "#15 bounce, risky 0.93, haiku: never silently ok (refused or advised)"; else bad "#15 bounce haiku" "rc=$RC out=$OUT"; fi
+if [ $RC -eq 0 ] && [ "$OUT" = "TIER-GAUGE: jev-1.13.0 tier=ordinary conf=0.3 risky=0.93 requested=cheap verdict=warn source=bounce upgrade=advised" ]; then ok "#15 bounce, risky 0.93, haiku (conf 0.3 under the downgrade bar): upgrade=advised, exact verdict line"; else bad "#15 bounce haiku" "rc=$RC out=$OUT"; fi
 
 OUT=$(sh "$TG" --brief-file "$TMP/brief.md" --model haiku 2>"$TMP/err"); RC=$?
 if [ $RC -eq 0 ] && printf '%s' "$OUT" | grep -q 'verdict=ungauged'; then ok "no key: ungauged, exit 0, never refuses"; else bad "ungauged" "rc=$RC out=$OUT"; fi

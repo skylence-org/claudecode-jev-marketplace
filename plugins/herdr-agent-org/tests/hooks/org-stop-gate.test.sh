@@ -381,5 +381,14 @@ reset; echo "2026-10-26T10:00:00Z dispatch lane-a w-a" > "$marker"; cover '"orch
 expect_out 1 "(X5i) in flight, covered, backlog 1: blocks" "$(run_gate)"
 consume_all; run_gate_active >/dev/null; msg 2026-10-26T10:10:00Z gate-peer peer
 expect_out 1 "(X5i) in flight, consumed in-continuation, new message (1 -> 1): blocks" "$(run_gate)"
+# (X5m) review F2 (bounce 1): pins MAX over MIN. Unconsumed {a,b}, the
+# continuation consumes the NEWEST (b), a new c lands: the count stays 2 -> 2
+# and the oldest unconsumed id (a) is unchanged, so only the max id moves.
+reset; echo "2026-10-26T10:00:00Z dispatch lane-a w-a" > "$marker"; msg 2026-10-26T10:05:00Z lane-a doorbell; msg 2026-10-26T10:06:00Z gate-peer peer
+expect_out 1 "(X5m) drained, backlog 2: blocks" "$(run_gate)"
+sqlite3 "$db" "UPDATE messages SET consumed_at='2026-10-26T23:00:00Z' WHERE id=(SELECT MAX(id) FROM messages WHERE consumed_at IS NULL);"
+run_gate_active >/dev/null; msg 2026-10-26T10:10:00Z gate-peer peer; out=$(run_gate)
+expect_out 1 "(X5m) newest consumed in-continuation, older kept, new message (2 -> 2): blocks" "$out"
+expect_has "RELAY BACKLOG: 2 unconsumed" "(X5m) the re-block names backlog 2" "$out"
 echo "org-stop-gate: $pass passed, $fail failed"
 [ "$fail" = 0 ]

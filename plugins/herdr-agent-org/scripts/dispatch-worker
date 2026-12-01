@@ -475,7 +475,9 @@ WHY="${UPGRADE_REASON:-$KEEP_TIER}"
 # record: file it, and hand back the exact re-dispatch.
 # $2, when set, is a split pane whose close failed: it may still start claude
 # with the same pointer, so it is closed by hand BEFORE the re-dispatch
-# (review I2-r2).
+# (review I2-r2). $3, when set, is a split pane where an agent is VISIBLE and
+# was deliberately left open: it is read, never closed on our say-so, and no
+# re-dispatch happens while it runs this lane (review F4, bounce 1).
 relaunch_failed() {
   repl=""
   if [ "$REPLACER" -eq 1 ]; then
@@ -483,13 +485,19 @@ relaunch_failed() {
     case "$BOUNCE_N" in 1|2|3) repl=" --replacer --bounce $BOUNCE_N" ;; *) repl=" --replacer" ;; esac
   fi
   redo="dispatch-worker --name $NAME --todo $TODO --cwd $CWD${RELAY_TO:+ --relay-to $RELAY_TO}${UPGRADE_REASON:+ --upgrade-reason \"$UPGRADE_REASON\"}${KEEP_TIER:+ --keep-tier \"$KEEP_TIER\"}$repl -- $EXTRA_ARGS"
-  if [ -n "${2:-}" ]; then
+  if [ -n "${3:-}" ]; then
+    live="an agent is visible in pane $3 (NOT closed): read it (herdr pane read $3 --source visible) and decide by hand; do NOT re-dispatch while it runs this lane's pointer. Only if it does not"
+  elif [ -n "${2:-}" ]; then
     live="pane $2 may still start claude with this lane's pointer: close pane $2 by hand (herdr pane close $2), THEN re-dispatch"
   else
     live="the lane has no live agent. Re-dispatch"
   fi
   echo "dispatch-worker: --relaunch $NAME: $1 AFTER pane $OLD_PANE was reaped; $live: $redo" >&2
-  [ -n "$BOARD" ] && { "$BOARD" comment "$TODO" "**[RELAUNCH-FAILED: $OLD_PANE reaped, $1]** ${2:+close pane $2 by hand, then }re-dispatch: $redo" >/dev/null 2>&1 || true; }
+  if [ -n "${3:-}" ]; then
+    [ -n "$BOARD" ] && { "$BOARD" comment "$TODO" "**[RELAUNCH-FAILED: $OLD_PANE reaped, $1]** agent visible in pane $3, NOT closed: read it (herdr pane read $3 --source visible), do NOT re-dispatch while it runs this lane; only if it does not: $redo" >/dev/null 2>&1 || true; }
+  else
+    [ -n "$BOARD" ] && { "$BOARD" comment "$TODO" "**[RELAUNCH-FAILED: $OLD_PANE reaped, $1]** ${2:+close pane $2 by hand, then }re-dispatch: $redo" >/dev/null 2>&1 || true; }
+  fi
   exit 1
 }
 if [ -n "$OLD_PANE" ]; then
@@ -621,8 +629,20 @@ while :; do
     *"timed out"*)
       dead=$pane_id
       frame=$($HERDR pane read "$dead" --source visible --lines 40 --format text 2>/dev/null) || frame=""
-      case "$frame" in
-        *"? for shortcuts"*|*"esc to interrupt"*|*"bypass permissions"*|*"Claude Code"*|*"trust this folder"*) seen="agent" ;;
+      # Review F1 (bounce 1): the visible frame also holds the shell's echo of
+      # the typed launch line, `claude ... '<pointer>'` (herdr quotes each ' as
+      # '\''), wrapped over several rows. A pointer that names "Claude Code"
+      # or "esc to interrupt" must not make a bare shell read as an agent, so
+      # the rows are joined, the quoted pointer is cut out, and only TUI-shaped
+      # markers count (they still hold when restore output interleaves into
+      # the echo and the cut misses).
+      scan=$(printf '%s' "$frame" | tr -d '\n')
+      typed="'$(printf '%s' "$PROMPT" | tr -d '\n' | sed "s/'/'\\\\''/g")'"
+      while [ -n "$PROMPT" ]; do
+        case "$scan" in *"$typed"*) scan="${scan%%"$typed"*}${scan#*"$typed"}" ;; *) break ;; esac
+      done
+      case "$scan" in
+        *"? for shortcuts"*|*"esc to interrupt"*|*"bypass permissions on"*|*"Welcome to Claude Code"*|*"Claude Code v"[0-9]*|*"trust this folder"*) seen="agent" ;;
         *"Restored session"*) seen="Restored session, no agent" ;;
         "") seen="frame unreadable" ;;
         *) seen="bare shell, no agent" ;;
@@ -636,7 +656,7 @@ while :; do
           "$BOARD" comment "$TODO" "**[DISPATCH-FAILED: $dead]** dispatch-worker: $why_txt; $left" >/dev/null 2>&1 || true
         fi
         echo "dispatch-worker: [DISPATCH-FAILED: $dead] $why_txt; $left. Read it (herdr pane read $dead --source visible) and decide by hand before any re-dispatch." >&2
-        [ -n "$OLD_PANE" ] && relaunch_failed "agent start timed out on pane $dead; $left" "$dead"
+        [ -n "$OLD_PANE" ] && relaunch_failed "agent start timed out on pane $dead; $left" "" "$dead"
         exit 1
       fi
       if [ "$ATTEMPT" -eq 2 ]; then
