@@ -182,6 +182,78 @@ early=$(runs)
 [ "$early" = 0 ] && [ -d "$BUILD_SLOT_LOCK" ] && [ ! -e "$BUILD_SLOT_LOCK/pid" ] && ok "a pid-less lock younger than the grace is waited on, not reclaimed (#24 m2)" || bad "pidless fresh" "runs=$early"
 kill "$B" 2>/dev/null; wait "$B" 2>/dev/null
 rm -rf "$BUILD_SLOT_LOCK"
+
+# 10. #26 guard: the lock dir is removed, then replaced by a foreign lock, in
+#     the window after the pid write. The displaced holder must exit 4, never
+#     run, and never delete the foreign lock.
+cat >"$TMP/bin/cargo" <<'EOF'
+#!/bin/sh
+echo "cargo $*" >>"$CARGO_LOG"
+exit 0
+EOF
+: >"$CARGO_LOG"
+rm -rf "$BUILD_SLOT_LOCK"
+BUILD_SLOT_TEST_PAUSE_AFTER_PIDWRITE=2 $BS_SH "$BS" cargo check >/dev/null 2>"$TMP/b10.err" & B=$!
+sleep 0.8
+rm -rf "$BUILD_SLOT_LOCK"
+mkdir "$BUILD_SLOT_LOCK"; echo "foreign" >"$BUILD_SLOT_LOCK/pid"
+wait "$B"; RC=$?
+if [ $RC -eq 4 ] && [ "$(runs)" = 0 ] && [ "$(cat "$BUILD_SLOT_LOCK/pid" 2>/dev/null)" = foreign ] && grep -q 'displaced' "$TMP/b10.err"; then
+  ok "lock displaced after the pid write: exit 4, never runs, the foreign lock is left alone (#26)"
+else
+  bad "pid guard" "rc=$RC runs=$(runs) pid=$(cat "$BUILD_SLOT_LOCK/pid" 2>/dev/null) err=$(cat "$TMP/b10.err")"
+fi
+rm -rf "$BUILD_SLOT_LOCK"
+
+# 11. #26 INT/TERM release: a holder killed with TERM / INT releases its own
+#     lock (stub cargo sleeps, so the signal lands while the holder runs).
+cat >"$TMP/bin/cargo" <<'EOF'
+#!/bin/sh
+echo "cargo $*" >>"$CARGO_LOG"
+sleep 2
+EOF
+for SIG in TERM INT; do
+  : >"$CARGO_LOG"
+  rm -rf "$BUILD_SLOT_LOCK"
+  $BS_SH "$BS" cargo check >/dev/null 2>/dev/null & B=$!
+  PIDS="$PIDS $B"
+  sleep 0.8
+  held=$(cat "$BUILD_SLOT_LOCK/pid" 2>/dev/null)
+  kill -$SIG "$B" 2>/dev/null
+  wait "$B" 2>/dev/null
+  if [ "$held" = "$B" ] && [ ! -e "$BUILD_SLOT_LOCK" ]; then
+    ok "a holder killed with $SIG releases its own lock (#26)"
+  else
+    bad "$SIG release" "held=$held B=$B lock_left=$([ -e "$BUILD_SLOT_LOCK" ] && echo yes || echo no)"
+  fi
+done
+rm -rf "$BUILD_SLOT_LOCK"
+
+# 12. #26 put-back: a pid-less lock past the grace (`reclaim dead ""`) is moved
+#     aside; a live pid appears in it during the move. It must be put back, not
+#     deleted; the waiter holds off while that holder lives, then runs.
+cat >"$TMP/bin/cargo" <<'EOF'
+#!/bin/sh
+echo "cargo $*" >>"$CARGO_LOG"
+exit 0
+EOF
+: >"$CARGO_LOG"
+rm -rf "$BUILD_SLOT_LOCK" "$BUILD_SLOT_LOCK".reclaim.*
+mkdir "$BUILD_SLOT_LOCK"; touch -t 202001010000 "$BUILD_SLOT_LOCK"
+sleep 300 >/dev/null 2>&1 & LIVE=$!; PIDS="$PIDS $LIVE"
+BUILD_SLOT_TEST_PAUSE_AFTER_MOVE=2 $BS_SH "$BS" cargo check >/dev/null 2>"$TMP/b12.err" & B=$!
+sleep 0.8
+echo "$LIVE" >"$BUILD_SLOT_LOCK.reclaim.$B/pid"
+sleep 3
+back=$(cat "$BUILD_SLOT_LOCK/pid" 2>/dev/null)
+early=$(runs)
+rm -rf "$BUILD_SLOT_LOCK"; kill "$LIVE" 2>/dev/null; wait "$LIVE" 2>/dev/null
+wait "$B"; RC=$?
+if [ "$back" = "$LIVE" ] && [ "$early" = 0 ] && [ $RC -eq 0 ] && [ "$(runs)" = 1 ]; then
+  ok "reclaim dead \"\" of a lock that gained a live pid during the move: put back, waiter holds off, runs after release (#26)"
+else
+  bad "put back" "back=$back live=$LIVE early=$early rc=$RC runs=$(runs) err=$(cat "$TMP/b12.err")"
+fi
 echo
 echo "build-slot lock: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ] || exit 1

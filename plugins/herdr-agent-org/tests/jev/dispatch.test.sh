@@ -32,7 +32,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 TMP=$(mktemp -d)
 export HOME="$TMP/home"; mkdir -p "$HOME/.claude"
 export TMPDIR="$TMP"
-unset TYPESAFE_API_KEY JEV_DISABLE CLAUDE_CODE_SESSION_ID HERDR_ORG_WAKER_TARGET 2>/dev/null || true
+unset TYPESAFE_API_KEY JEV_DISABLE CLAUDE_CODE_SESSION_ID HERDR_ORG_WAKER_TARGET HERDR_ORG_RELAY_TO 2>/dev/null || true
 export JEV_AUDIT_FILE="$TMP/audit.jsonl"
 
 PASS=0; FAIL=0
