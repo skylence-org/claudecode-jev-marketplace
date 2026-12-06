@@ -24,9 +24,20 @@ PORT="${ORG_RELAY_PORT:-7431}"
 # The file name carries the version, so bumping RELAY_VERSION forces a fresh
 # download (a "fetch if missing" keyed on a fixed name would reinstall the old
 # binary after an update). ORG_RELAY_BIN points at a local build instead.
-RELAY_VERSION=1.6.0
+RELAY_VERSION=1.7.0
 RELAY_REPO="${ORG_RELAY_REPO:-skylence-org/rust-binary-org-relay}"
 BIN="${ORG_RELAY_BIN:-$DIR/bin/org-relay-$RELAY_VERSION}"
+# The herdr-agent-org Claude plugin (1.7.0+, from the relay repo's dist branch)
+# ships the same release binaries; when its version matches the pin, use them
+# instead of downloading. install-daemon still copies into its own slot.
+bundled_bin() {
+  [ -n "${ORG_RELAY_BIN:-}" ] && return 1
+  a=$(asset_name) || return 1
+  for f in "$HOME"/.claude/plugins/cache/*/herdr-agent-org/"$RELAY_VERSION"/bin/"$a"; do
+    [ -x "$f" ] && { echo "$f"; return 0; }
+  done
+  return 1
+}
 PIDFILE="${TMPDIR:-/tmp}/org-relay.$PORT.pid"
 LABEL=com.skylence.org-relay
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -52,6 +63,10 @@ sha256_of() {
 ensure_bin() {
   [ -x "$BIN" ] && return 0
   [ -n "${ORG_RELAY_BIN:-}" ] && { echo "org-relay: ORG_RELAY_BIN=$BIN is not an executable file" >&2; exit 1; }
+  if b=$(bundled_bin); then
+    mkdir -p "$DIR/bin" && cp "$b" "$BIN.$$" && chmod +x "$BIN.$$" && mv "$BIN.$$" "$BIN"
+    echo "org-relay: using the plugin's bundled $b" >&2; return 0
+  fi
   asset=$(asset_name) || { echo "org-relay: no prebuilt binary for $(uname -s) $(uname -m); build $RELAY_REPO and set ORG_RELAY_BIN" >&2; exit 1; }
   url="https://github.com/$RELAY_REPO/releases/download/v$RELAY_VERSION"
   echo "org-relay: downloading $asset v$RELAY_VERSION from $RELAY_REPO..." >&2
