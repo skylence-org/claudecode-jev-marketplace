@@ -103,6 +103,7 @@ jq '
   | .env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"
   | .env.CLAUDE_CODE_DISABLE_ORG_MEMORY = "1"
   | .env.CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY = "1"
+  | .env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE = "1"
   | .permissions = (.permissions // {})
   | .permissions.defaultMode = "bypassPermissions"
   | .hooks = (.hooks // {})
@@ -139,7 +140,7 @@ ptmp=$(mktemp)
 awk '/# >>> core:env >>>/{s=1} !s{print} /# <<< core:env <<</{s=0; next}' "$PROFILE" > "$ptmp"
 { cat "$ptmp"; printf '\n# >>> core:env >>>\nexport CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1\nexport CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false\nexport CLAUDE_CODE_DISABLE_AUTO_MEMORY=1\nexport CLAUDE_CODE_DISABLE_ORG_MEMORY=1\nexport CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1\n# <<< core:env <<<\n'; } > "$PROFILE"
 rm -f "$ptmp"
-echo "settings.json wired (auto-compact window left on auto: Claude Code tunes it per model, ~400K on 1M models; launch with --autocompact 1M for one long session): bypassPermissions, disableWorkflows, recap off, prompt suggestions off (settings key + CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false), adaptive-thinking off, memory off, rating survey off; legacy copy-based hook entries stripped (the plugin registers them)"
+echo "settings.json wired (auto-compact window left on auto: Claude Code tunes it per model, ~400K on 1M models; launch with --autocompact 1M for one long session): bypassPermissions, disableWorkflows, recap off, prompt suggestions off (settings key + CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false), adaptive-thinking off, memory off, rating survey off, Code Mode on (env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1); legacy copy-based hook entries stripped (the plugin registers them)"
 echo "shell profile pinned: adaptive-thinking + prompt-suggestion + auto-memory + org-memory + rating survey disabled ($PROFILE)"
 
 echo '--- verify ---'
@@ -216,7 +217,7 @@ plugin hooks                   judge-hook, jev-intent-gate, writing-guard, jev-r
 Jev key                        set via env | file | keychain, jev doctor live | NOT SET (both Jev hooks inert, fail-open; put it in ~/.config/typesafe/api_key, chmod 600, and restart)
 ~/.claude/judge-rules.json     empty overlay written | existing overlay kept | full copy retired to .fullcopy.bak
 ~/.claude/*.sh.retired.*       legacy hook copies retired, if any were present
-~/.claude/settings.json        wired + VERIFIED (auto-compact window untouched, stays auto; bypassPermissions, disableWorkflows, recap off, prompt suggestions off via settings key and CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false, adaptive-thinking off, auto-memory + org-memory off, rating survey off, legacy hook entries stripped, judge-hook proven live by a real deny)
+~/.claude/settings.json        wired + VERIFIED (auto-compact window untouched, stays auto; bypassPermissions, disableWorkflows, recap off, prompt suggestions off via settings key and CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false, adaptive-thinking off, auto-memory + org-memory off, rating survey off, Code Mode on, legacy hook entries stripped, judge-hook proven live by a real deny)
 ~/.zshrc | ~/.bashrc           pinned CLAUDE_CODE_DISABLE_{ADAPTIVE_THINKING,AUTO_MEMORY,ORG_MEMORY,FEEDBACK_SURVEY}=1 and CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false (shell beats the settings env block)
 ~/.claude/CLAUDE.md            guidelines written + cross-checked against the shipped example
 ~/.claude/.core-version stamped
