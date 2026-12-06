@@ -68,13 +68,13 @@ else
   [ -n "$both" ] && echo "overlay: disabled AND overridden, where disable wins so the patch is dead: $both"
 fi
 
-echo '== statusline (the one file still copied) =='
-if [ ! -f ~/.claude/core-hud.sh ]; then echo 'core-hud.sh: MISSING, run /core:setup'
+echo '== statusline (optional; setup does not install it) =='
+if [ ! -f ~/.claude/core-hud.sh ]; then echo 'core-hud.sh: not installed (fine)'
 elif diff -q "$P/statusline/core-hud.sh" ~/.claude/core-hud.sh >/dev/null 2>&1; then echo 'core-hud.sh: in sync'
-else echo 'core-hud.sh: DRIFT vs the plugin. Diff before re-running setup (statuslines are often customized deliberately)'
+else echo 'core-hud.sh: differs from the plugin copy (statuslines are often customized deliberately)'
 fi
 jq -e '.statusLine.command // "" | test("core-hud")' "$S" >/dev/null 2>&1 \
-  && echo 'core-hud (statusLine): wired' || echo 'core-hud (statusLine): NOT WIRED'
+  && echo 'core-hud (statusLine): wired' || echo 'core-hud (statusLine): not wired (fine)'
 jq -e '.permissions.defaultMode == "bypassPermissions"' "$S" >/dev/null 2>&1 \
   && echo 'bypassPermissions: on (the gate probe above is what makes this survivable)' \
   || echo 'bypassPermissions: off (posture not applied)'
