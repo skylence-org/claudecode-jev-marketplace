@@ -2,7 +2,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { branchLabel, KIND_ARGS, kindOf, probeLines, rowParts, rowText, SKYRIFT_MARKER, stdoutOf } from './branch'
 import type { Kind } from './branch'
-import { addSample, burnRate, compact, contextColor, handoff, paceBar, resetLabel, PACE_CELLS } from './meters'
+import { addSample, burnRate, compact, compactWindow, contextColor, handoff, paceBar, resetLabel, PACE_CELLS } from './meters'
 import type { Reading, Sample } from './meters'
 
 // The meters: the latest reading and the limit samples behind the burn rate.
@@ -18,6 +18,8 @@ let sessionEffort: string | undefined
 let configModel: string | undefined
 let configEffort: string | undefined
 let advisorModel: string | undefined
+// The saved auto-compact window (autoCompactWindow, per model or top level).
+let compactSetting: unknown
 
 // The git branch, or undefined where there is none to show. branchSeq numbers
 // the reads so one that lands after a newer one began is dropped.
@@ -64,6 +66,9 @@ async function refresh($: EngineInterface) {
   // top-level effortLevel applies to models without an entry of their own.
   const perModel = settings.modelSettings as Record<string, { effortLevel?: unknown }> | undefined
   const effort = nonEmpty(perModel?.[fullModel.replace(/\[.*\]$/, '')]?.effortLevel) ?? nonEmpty(settings.effortLevel)
+  const perModelCompact = (settings.modelSettings as Record<string, { autoCompactWindow?: unknown }> | undefined)?.[fullModel.replace(/\[.*\]$/, '')]?.autoCompactWindow
+  const nextCompact = perModelCompact ?? settings.autoCompactWindow
+  if (nextCompact !== compactSetting) { compactSetting = nextCompact; $.ui.invalidate('ui.render') }
   const next = [fullModel, nonEmpty(settings.model), effort, nonEmpty(settings.advisorModel)]
   const now = [sessionModel, configModel, configEffort, advisorModel]
   if (next.every((value, i) => value === now[i])) return
@@ -285,7 +290,9 @@ export const register: Register = on => {
     const rows = [line]
     if (reading) {
       const now = await $.clock.now()
-      const pct = reading.percent ?? (reading.tokens !== undefined ? Math.round((100 * reading.tokens) / reading.window) : 0)
+      // Against where compaction fires, not the model's full window.
+      const win = compactWindow(reading.window, compactSetting)
+      const pct = reading.tokens !== undefined ? Math.round((100 * reading.tokens) / win) : (reading.percent ?? 0)
       const color = contextColor(pct)
       const sep = () => dim(' │ ')
       // The context bar in the limits' glyphs: `━` filled, `─` free.
@@ -293,13 +300,13 @@ export const register: Register = on => {
       // The text follows the old status-line HUD: "47% of 1M · 530k safe",
       // then its handoff banner; the bar is the token-weather style.
       const banner = handoff(pct, burnRate(samples, 'five', now))
-      const left = reading.tokens !== undefined ? reading.window - reading.tokens : Math.round(((100 - pct) / 100) * reading.window)
+      const left = Math.max(0, reading.tokens !== undefined ? win - reading.tokens : Math.round(((100 - pct) / 100) * win))
       const context = [
         dim('ctx '),
         Text({ color, children: ['━'.repeat(filled)] }),
         dim('─'.repeat(PACE_CELLS - filled)),
         Text({ bold: true, children: [` ${pct}%`] }),
-        dim(` of ${compact(reading.window)} · ${compact(left)} safe`),
+        dim(` of ${compact(win)} · ${compact(left)} safe`),
         ...(banner ? [Text({ color: banner.color, bold: banner.bold, children: [`  ${banner.text}`] })] : []),
       ]
 

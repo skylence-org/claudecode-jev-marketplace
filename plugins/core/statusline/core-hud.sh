@@ -146,14 +146,37 @@ IFS=$'\t' read -r MODEL DIR PCT CTX REM COST DUR_MS EFF HAS_RL U5 U7 R5 R7 < <(
 )
 
 # ── Context label and token counts ──
-if ((CTX >= 1000000)); then
-  CL="$((CTX / 1000000))M"
-elif ((CTX > 0)); then
-  CL="$((CTX / 1000))K"
-else CL=""; fi
+# CL names the model's window (shown beside the model). The context line is
+# measured against WIN, where auto-compact fires (marketplace#32): Claude Code
+# 2.1.334 moved `auto` to near 400K on 1M models and reports used_percentage
+# against that, while context_window_size stays 1M. A saved autoCompactWindow
+# (per model, then top level; a number or /autocompact's "1M" / "600k") wins,
+# never past the model's window.
+klabel() { if (($1 >= 1000000 && $1 % 1000000 == 0)); then echo "$(($1 / 1000000))M"; elif (($1 >= 1000)); then echo "$(($1 / 1000))K"; else echo "$1"; fi; }
+if ((CTX > 0)); then CL=$(klabel "$CTX"); else CL=""; fi
+_mid=$(jq -r '(.model.id // "") | sub("\\[.*\\]$"; "")' <<<"$input" 2>/dev/null)
+_acw=$(jq -r --arg m "$_mid" '(.modelSettings[$m].autoCompactWindow // .autoCompactWindow // "auto") | tostring' ~/.claude/settings.json 2>/dev/null || echo auto)
+WIN=$CTX
+if [[ "$_acw" =~ ^[[:space:]]*([0-9]+)[[:space:]]*([kKmM]?)[[:space:]]*$ ]]; then
+  WIN=${BASH_REMATCH[1]}
+  case "${BASH_REMATCH[2]}" in k|K) WIN=$((WIN * 1000)) ;; m|M) WIN=$((WIN * 1000000)) ;; esac
+  ((CTX > 0 && WIN > CTX)) && WIN=$CTX
+elif ((CTX >= 1000000)); then
+  WIN=400000
+fi
+((WIN > 0)) && WCL=$(klabel "$WIN") || WCL=""
+# Tokens in the window now: the current request's input side.
+TOK=$(jq -r '(.context_window.current_usage // {}) | [.input_tokens, .cache_creation_input_tokens, .cache_read_input_tokens] | map(. // 0) | add' <<<"$input" 2>/dev/null)
+[[ "$TOK" =~ ^[0-9]+$ ]] || TOK=0
 USED_K="" REM_K=""
-((CTX > 0 && PCT > 0)) && USED_K="$((PCT * CTX / 100000))K"
-((CTX > 0 && REM > 0)) && REM_K="$((REM * CTX / 100000))K"
+if ((TOK > 0 && WIN > 0)); then
+  PCT=$(((TOK * 100 + WIN / 2) / WIN)); REM=$((100 - PCT)); ((REM < 0)) && REM=0
+  USED_K="$((TOK / 1000))K"
+  ((WIN > TOK)) && REM_K="$(((WIN - TOK) / 1000))K"
+else
+  ((WIN > 0 && PCT > 0)) && USED_K="$((PCT * WIN / 100000))K"
+  ((WIN > 0 && REM > 0)) && REM_K="$((REM * WIN / 100000))K"
+fi
 
 MODEL=${MODEL/ context)/)}
 [[ "$CTX" -gt 0 && "$MODEL" != *"("* ]] && MODEL="${MODEL} (${CL})"
@@ -425,7 +448,7 @@ L1="${T}session:${N} ${MC}${B}⏺ ${MODEL}${N}${EFF_CHIP}${L1_BAR}${_CFG_GRP}${L
 if ((PCT == 0 && CTX > 0)); then
   _CTX_LABEL="$(x 250)${CL} avail${N}"
 else
-  _CTX_LABEL="${W}${B}${PCT}%%${N}$(x 245)${CL:+ of ${CL}}${N}"
+  _CTX_LABEL="${W}${B}${PCT}%%${N}$(x 245)${WCL:+ of ${WCL}}${N}"
 fi
 L2="${BAR} $(printf "$_CTX_LABEL")${REM_K:+ $(x 240)· ${REM_K} safe${N}}${BANNER:+  ${BANNER}}"
 

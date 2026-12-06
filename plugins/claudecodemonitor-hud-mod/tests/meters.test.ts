@@ -1,6 +1,6 @@
 import { test, expect, mock } from 'claude-code/testing'
 
-import { addSample, burnRate, handoff, paceBar, resetLabel, MINUTE, HOUR } from '../hooks/meters'
+import { addSample, burnRate, compactWindow, handoff, paceBar, resetLabel, MINUTE, HOUR } from '../hooks/meters'
 
 test('burn rate: percent per hour over the last ten minutes', async () => {
   const now = 100 * MINUTE
@@ -46,7 +46,7 @@ test('reset label and handoff banner, as the old HUD wrote them', async () => {
 
 const USAGE = {
   startedAt: 0,
-  context: { tokens: 470_000, window: 1_000_000, percent: 47 },
+  context: { tokens: 188_000, window: 1_000_000, percent: 19 },
   rateLimits: [
     { kind: 'five_hour', percentUsed: 21, resetsAt: new Date(154 * MINUTE).toISOString() },
     { kind: 'seven_day', percentUsed: 58, resetsAt: new Date(3 * 24 * HOUR).toISOString() },
@@ -75,7 +75,7 @@ test('the meters line: context and limits against the clock', async ($, on) => {
   world(on)
   await $.session.start({ source: 'startup', cwd: '/tmp' } as any)
   const text = await lines($)
-  expect(text).toContain('ctx ━━━─── 47% of 1m · 530k safe')
+  expect(text).toContain('ctx ━━━─── 47% of 400k · 212k safe')
   expect(text).not.toContain('handoff')
   expect(text).toContain(` │ 5h ▸ ━╍╍─── 21% · ${resetLabel(USAGE.rateLimits[0]!.resetsAt, 0)}`)
   expect(text).toContain(`   7d ▸ ━━━─── 58% · ${resetLabel(USAGE.rateLimits[1]!.resetsAt, 0)}`)
@@ -87,7 +87,7 @@ test('the meters line draws in the Desktop app too', async ($, on) => {
   await $.session.start({ source: 'startup', cwd: '/tmp' } as any)
   const ui = await $.ui.mount({ plugin: 'claudecodemonitor-hud-mod', surface: 'desktop', component: 'AbovePrompt', props: { bodyColumns: 120 } as any })
   const text = ((await ui.findAll({ type: 'Text' })) as any[]).map(t => t.text).join('')
-  expect(text).toContain('47% of 1m · 530k safe')
+  expect(text).toContain('47% of 400k · 212k safe')
   expect(text).toContain('5h ▸ ')
 })
 
@@ -107,4 +107,20 @@ test('a fast burn drives the handoff banner, never a rate or run-out segment', a
   expect(text).not.toContain('%/h')
   expect(text).not.toContain('limit ~')
   expect(text).not.toContain('7d')
+})
+
+test('compact window: auto-compact fires near 400k on a 1M model, not at the full window', async () => {
+  // Claude Code 2.1.334: unset or "auto" compacts near 400k on 1M models
+  expect(compactWindow(1_000_000, undefined)).toBe(400_000)
+  expect(compactWindow(1_000_000, 'auto')).toBe(400_000)
+  // an explicit window wins, as a number or the /autocompact spelling
+  expect(compactWindow(1_000_000, 1_000_000)).toBe(1_000_000)
+  expect(compactWindow(1_000_000, '1M')).toBe(1_000_000)
+  expect(compactWindow(1_000_000, '600k')).toBe(600_000)
+  expect(compactWindow(1_000_000, '250000')).toBe(250_000)
+  // never past the model's window; a 200k model is left alone
+  expect(compactWindow(200_000, undefined)).toBe(200_000)
+  expect(compactWindow(200_000, '1M')).toBe(200_000)
+  // garbage reads as auto
+  expect(compactWindow(1_000_000, 'soon')).toBe(400_000)
 })

@@ -45,6 +45,9 @@ jobs:
       - name: core suite
         run: bash plugins/core/tests/jev.test.sh
 
+      - name: core-hud context line (auto-compact window, #32)
+        run: bash plugins/core/tests/core-hud.test.sh
+
 
 
 

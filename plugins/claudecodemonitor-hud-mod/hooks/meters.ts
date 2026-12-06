@@ -81,6 +81,23 @@ export function handoff(percent: number, fiveHourRate: number | undefined): { te
 
 export const contextColor = (percent: number) => (percent >= CONTEXT_HANDOFF ? 'red' : percent >= CONTEXT_WARN ? 'yellow' : 'greenBright')
 
+// Where auto-compact actually fires. Claude Code 2.1.334 moved `auto` (the
+// unset default) to near 400k on 1M models; a saved autoCompactWindow (a
+// number, or /autocompact's "1M" / "600k" spelling) wins, never past the
+// model's own window. Measuring against the full 1M put compaction at ~37%,
+// below every handoff threshold.
+export const AUTO_COMPACT_1M = 400_000
+export function compactWindow(window: number, setting: unknown): number {
+  let n: number | undefined
+  if (typeof setting === 'number' && setting > 0) n = setting
+  else if (typeof setting === 'string') {
+    const m = /^\s*(\d+(?:\.\d+)?)\s*([km]?)\s*$/i.exec(setting)
+    if (m) n = Number(m[1]) * (m[2].toLowerCase() === 'm' ? 1_000_000 : m[2].toLowerCase() === 'k' ? 1000 : 1)
+  }
+  if (n !== undefined && n > 0) return Math.min(window, Math.round(n))
+  return window >= 1_000_000 ? Math.min(window, AUTO_COMPACT_1M) : window
+}
+
 export const compact = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}m` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
 
 export function clock(at: number): string {
