@@ -8,7 +8,7 @@
 # symlink repoint away. Legacy repo-path deployment is gone on purpose.
 set -u
 # Resolve through symlinks: install-daemon links this script into
-# ~/.local/bin, and DIR must still name the crate (target/, nudge-deliver).
+# ~/.local/bin, and DIR must still name the plugin dir (bin/, nudge-deliver).
 SELF=$0
 while [ -L "$SELF" ]; do
   link=$(readlink "$SELF")
@@ -137,7 +137,7 @@ link_cli() {
 case "${1:-status}" in
   run)
     # Foreground exec for launchd-free ad-hoc use.
-    B=$(runnable)
+    B=$(runnable) || exit 1
     mkdir -p "$(dirname "${ORG_RELAY_DB:-$BOX_DB}")"
     ORG_RELAY_NUDGE_HELPER="${ORG_RELAY_NUDGE_HELPER:-$DIR/nudge-deliver}" ORG_RELAY_DB="${ORG_RELAY_DB:-$BOX_DB}" exec "$B"
     ;;
@@ -210,7 +210,7 @@ case "${1:-status}" in
       sleep 2
       alive && { echo "org-relay: started via launchd on :$PORT"; exit 0; }
     fi
-    B=$(runnable)
+    B=$(runnable) || exit 1
     mkdir -p "$(dirname "${ORG_RELAY_DB:-$BOX_DB}")"
     ORG_RELAY_NUDGE_HELPER="${ORG_RELAY_NUDGE_HELPER:-$DIR/nudge-deliver}" ORG_RELAY_DB="${ORG_RELAY_DB:-$BOX_DB}" nohup "$B" >>"${TMPDIR:-/tmp}/org-relay.$PORT.log" 2>&1 &
     echo $! > "$PIDFILE"
@@ -363,5 +363,10 @@ case "${1:-status}" in
     fi
     ;;
   link-cli) link_cli ;;
-  *) echo "usage: relay-ctl start|stop|status|run|install-daemon|rollback|send|purge|link-cli" >&2; exit 2 ;;
+  fetch)
+    # Download + checksum-verify the pinned binary (no daemon touched).
+    ensure_bin
+    "$BIN" --version
+    ;;
+  *) echo "usage: relay-ctl start|stop|status|run|install-daemon|rollback|send|purge|link-cli|fetch" >&2; exit 2 ;;
 esac

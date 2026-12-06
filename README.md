@@ -40,9 +40,10 @@ and threshold lives in one `jev-questions.json` per plugin, overridable per box.
 
 ## Herdr plugins
 
-`herdr-plugins/` carries the three herdr-side components the org runs on, so this repo is
-self-contained: **org-relay** (the message bus and wake plane, a Rust daemon with an MCP
-surface; L6), **org-waker** (the legacy crash net) and **aw-context** (ActivityWatch
+`herdr-plugins/` carries the three herdr-side components the org runs on: **org-relay**
+(the message bus and wake plane, an MCP daemon whose prebuilt binary `relay-ctl` downloads
+from [skylence-org/rust-binary-org-relay](https://github.com/skylence-org/rust-binary-org-relay); L6),
+**org-waker** (the legacy crash net) and **aw-context** (ActivityWatch
 context). `herdr-setup` installs them with
 `herdr plugin install skylence-org/claudecode-jev-marketplace/herdr-plugins/<name>`.
 

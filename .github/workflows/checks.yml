@@ -97,6 +97,8 @@ jobs:
         run: sh herdr-plugins/org-relay/test/relay_ctl_purge.sh
       - name: relay-ctl link-cli suite (stub curl, temp bin dir)
         run: sh herdr-plugins/org-relay/test/relay_ctl_link.sh
+      - name: relay-ctl fetch suite (stub curl, checksum gate)
+        run: sh herdr-plugins/org-relay/test/relay_ctl_fetch.sh
       - name: nudge-deliver classify suite
         run: sh herdr-plugins/org-relay/test/nudge_deliver_classify.sh
       - name: org-waker suites
