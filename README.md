@@ -33,6 +33,10 @@ and threshold lives in one `jev-questions.json` per plugin, overridable per box.
   `dispatch-worker` (L17 TIER BY BRIEF, measured) and `review-gate-check` at accept (L10 review
   gate, measured). Everything else is the upstream org unchanged.
   [README](plugins/herdr-agent-org/README.md).
+- **`claudecodemonitor-hud-mod`** — mod from XVE-BV/claude-marketplace 0.3.1: a band above
+  the prompt with the session's model and effort beside the ones your settings set, the
+  advisor model, and the git branch. Needs Claude Code 2.1.287 or later.
+  [README](plugins/claudecodemonitor-hud-mod/README.md).
 
 ## Herdr plugins
 
@@ -48,6 +52,7 @@ context). `herdr-setup` installs them with
 /plugin marketplace add skylence-org/claudecode-jev-marketplace
 /plugin install core@claudecode-jev-marketplace              # instead of core-claude
 /plugin install herdr-agent-org@claudecode-jev-marketplace   # instead of herdr-agent-org-claude
+/plugin install claudecodemonitor-hud-mod@claudecode-jev-marketplace
 /core:setup
 ```
 

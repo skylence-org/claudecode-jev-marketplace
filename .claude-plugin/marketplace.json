@@ -27,6 +27,24 @@
         "ref": "main"
       },
       "homepage": "https://github.com/skylence-org/claudecode-jev-marketplace"
+    },
+    {
+      "name": "claudecodemonitor-hud-mod",
+      "homepage": "https://github.com/skylence-org/claudecode-jev-marketplace",
+      "source": {
+        "source": "git-subdir",
+        "url": "skylence-org/claudecode-jev-marketplace",
+        "path": "plugins/claudecodemonitor-hud-mod",
+        "ref": "main"
+      },
+      "description": "Mod: a band above the prompt with the session's model and effort beside the ones your settings set, the advisor model, and the git branch.",
+      "author": {
+        "name": "XVE"
+      },
+      "tags": [
+        "hud",
+        "monitor"
+      ]
     }
   ]
 }
