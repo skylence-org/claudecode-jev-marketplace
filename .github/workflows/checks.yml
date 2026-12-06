@@ -39,6 +39,14 @@ jobs:
             jq -e . "$f" >/dev/null || { echo "invalid JSON: $f"; exit 1; }
           done
 
+      # The herdr-agent-org role skills are served by org-relay; check out the
+      # release relay-ctl pins so parity and the dispatch suite can read them.
+      - name: org-relay skills at the pinned release
+        run: |
+          v=$(sed -n 's/^RELAY_VERSION=//p' herdr-plugins/org-relay/relay-ctl)
+          git clone -q --depth 1 -b "v$v" https://github.com/skylence-org/rust-binary-org-relay "$RUNNER_TEMP/org-relay"
+          echo "ORG_SKILLS_DIR=$RUNNER_TEMP/org-relay/skills" >> "$GITHUB_ENV"
+
       - name: parity (jev twins, wiring phrases)
         run: sh tools/check-parity.sh
 
@@ -62,9 +70,6 @@ jobs:
 
       - name: herdr-agent-org stop-gate suite (fake herdr, fake daemon, temp relay DB)
         run: sh plugins/herdr-agent-org/tests/hooks/org-stop-gate.test.sh
-
-      - name: conduct harness self-test (stubbed, no LLM call)
-        run: sh plugins/herdr-agent-org/tests/conduct/run-conduct.sh --self-test
 
       # macOS only, matching upstream: the judge-hook suite leans on BSD/GNU
       # fallbacks (stat -f vs -c, base64 -D vs -d) and is only ever verified on

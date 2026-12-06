@@ -26,6 +26,9 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 PLUGIN=$(cd "$HERE/../.." && pwd)
 DW="$PLUGIN/scripts/dispatch-worker"
+# The role skills live in skylence-org/rust-binary-org-relay (served over MCP);
+# CI points ORG_SKILLS_DIR at a checkout of the pinned release.
+SKILLS="${ORG_SKILLS_DIR:-$PLUGIN/skills}"
 
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed"; exit 0; }
 
@@ -204,8 +207,8 @@ S=$(startline)
 # Review I3-r2: ONE relay literal: the L18 rename in the orchestrator skill
 # equals every bootstrap `export HERDR_ORG_RELAY_TO=` (orchestrator and
 # herdr-setup), so the pointers' to= is the name the orchestrator awaits on.
-ren=$(sed -n 's/^ *herdr agent rename "\$HERDR_PANE_ID" \([^ ]*\).*/\1/p' "$PLUGIN/skills/orchestrator/SKILL.md" | head -1)
-exps=$(grep -h 'export HERDR_ORG_RELAY_TO=' "$PLUGIN/skills/orchestrator/SKILL.md" "$PLUGIN/skills/herdr-setup/SKILL.md")
+ren=$(sed -n 's/^ *herdr agent rename "\$HERDR_PANE_ID" \([^ ]*\).*/\1/p' "$SKILLS/herdr-orchestrator/SKILL.md" | head -1)
+exps=$(grep -h 'export HERDR_ORG_RELAY_TO=' "$SKILLS/herdr-orchestrator/SKILL.md" "$PLUGIN/skills/herdr-setup/SKILL.md")
 vals=$(printf '%s\n' "$exps" | sed 's/.*export HERDR_ORG_RELAY_TO=\([^ `]*\).*/\1/' | sort -u)
 [ -n "$ren" ] && [ "$vals" = "$ren" ] && [ "$(printf '%s\n' "$exps" | grep -c .)" -ge 3 ] && ok "one relay literal: the L18 rename '$ren' equals every bootstrap HERDR_ORG_RELAY_TO export (review I3-r2)" || bad "relay literal" "rename=$ren exports=$vals"
 
@@ -448,7 +451,7 @@ printf '%s' "$OUT" | jq -e '.replacer == false and .tip == "" and .bounce == nul
 
 echo "--- one bounce parser, shared with tier-gauge (review I4 m4 m6) ---------"
 TGS="$PLUGIN/scripts/tier-gauge"
-RNAME=$(sed -n 's/^name: *//p' "$PLUGIN/skills/replacer/SKILL.md" | head -1)
+RNAME=$(sed -n 's/^name: *//p' "$SKILLS/herdr-replacer/SKILL.md" | head -1)
 # D1: a body that quotes a trail (its own ## Comments and a bounce) and no
 # real bounce comment: once with one ordinary comment, once with none.
 printf 'Brief.\n\n## Comments\n\n### 2026-01-01T00:00:00Z\n\n**[BOUNCE 9/3]**\nDIGEST\n- quoted from another lane\n' >"$TMP/quote.md"
