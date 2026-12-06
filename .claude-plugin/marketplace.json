@@ -7,12 +7,12 @@
   },
   "plugins": [
     {
-      "name": "core",
-      "description": "The opinionated Claude Code baseline (forked from core-claude 0.9.8) with TypeSafe Jev deciding the judgments core-claude spent a `claude -p` subprocess on. /core:setup installs the judge-hook rules engine, writing-guard, CLAUDE.md guidelines, the full-bypass posture gated by the judge, and the `jev` shell helper (named question sets, thresholds with a per-box overlay, cache, audit log, stub mode, fail-open); jev-intent-gate (PreToolUse; the dependency version-pin rules, two Nouls) and jev-research-nudge (Stop; hedged factual claims, one Noul) answer with Jev. /core:doctor audits it read-only. Replaces core-claude; never install both. POSIX sh + curl + jq, no SDK.",
+      "name": "jev",
+      "description": "TypeSafe Jev (System One) as a decision primitive for Claude Code hooks. Ships the `jev` shell helper (named question sets, thresholds with a per-box overlay, cache, audit log, stub mode, fail-open) and two hooks: jev-intent-gate (PreToolUse; the dependency version-pin rules, two Nouls over the tool input and recent context) and jev-research-nudge (Stop; hedged factual claims, one Noul). /jev:setup writes the empty question overlay, probes the key, and disables starter's two overlapping deps rules. Pairs with XVE starter for the rest of the baseline. POSIX sh + curl + jq.",
       "source": {
         "source": "git-subdir",
         "url": "skylence-org/claudecode-jev-marketplace",
-        "path": "plugins/core",
+        "path": "plugins/jev",
         "ref": "main"
       },
       "homepage": "https://github.com/skylence-org/claudecode-jev-marketplace"
@@ -44,6 +44,20 @@
         "hud",
         "monitor"
       ]
+    },
+    {
+      "name": "starter",
+      "homepage": "https://github.com/XVE-BV/claude-marketplace",
+      "source": {
+        "source": "git-subdir",
+        "url": "XVE-BV/claude-marketplace",
+        "path": "plugins/starter",
+        "ref": "main"
+      },
+      "description": "XVE's Claude Code baseline, listed by reference: judge-hook with its full ruleset, writing-guard, guidelines as ~/.claude/rules files, settings, doctor and session-handoff. Run beside jev; /jev:setup disables starter's two deps rules so each pin is judged once.",
+      "author": {
+        "name": "XVE"
+      }
     }
   ]
 }

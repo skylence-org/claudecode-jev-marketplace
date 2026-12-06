@@ -1,0 +1,19 @@
+{
+  "name": "jev",
+  "version": "1.0.0",
+  "description": "TypeSafe Jev (System One) as a decision primitive for Claude Code hooks. Ships the `jev` shell helper (named question sets, thresholds with a per-box overlay, cache, audit log, stub mode, fail-open) and two hooks: jev-intent-gate (PreToolUse; the dependency version-pin rules, two Nouls over the tool input and recent context) and jev-research-nudge (Stop; hedged factual claims, one Noul). /jev:setup writes the empty question overlay, probes the key, and disables starter's two overlapping deps rules. Pairs with XVE starter for the rest of the baseline. POSIX sh + curl + jq.",
+  "author": {
+    "name": "Skylence",
+    "url": "https://github.com/skylence-org"
+  },
+  "homepage": "https://github.com/skylence-org/claudecode-jev-marketplace",
+  "repository": "https://github.com/skylence-org/claudecode-jev-marketplace",
+  "license": "MIT",
+  "keywords": [
+    "typesafe",
+    "jev",
+    "system-one",
+    "hooks",
+    "claude"
+  ]
+}
