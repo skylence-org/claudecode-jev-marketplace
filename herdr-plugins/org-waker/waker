@@ -147,8 +147,8 @@ toast() {
 
 # --- send safety (org L11) ------------------------------------------------
 
-# Last input-line content of a rendered tail, after ghost-probe's prompt_text
-# (plugins/herdr-agent-org-*/scripts/ghost-probe.sh). Sentinel when no prompt
+# Last input-line content of a rendered tail, after the prompt_text rule
+# (from the retired ghost-probe.sh, kept inline here). Sentinel when no prompt
 # line exists in the frame. Grok's TUI draws the composer inside a box, so the
 # extracted line after the prompt char ends with U+2502 (light vertical); strip
 # that decoration (and re-trim) so an empty grok composer classifies clear.
