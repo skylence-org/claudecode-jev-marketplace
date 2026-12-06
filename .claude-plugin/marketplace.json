@@ -21,12 +21,11 @@
       "name": "herdr-agent-org",
       "description": "The Skylence agent-org on the Herdr multiplexer (forked from multi-llm-marketplace's herdr-agent-org-claude 2.4.1) with Jev at two event boundaries: dispatch-worker runs a TIER GAUGE over each brief (L17 TIER BY BRIEF, measured: refuses a cheap tier on a non-mechanical brief, files [TIER-GAUGE: ...] on the todo) and review-gate-check measures the L10 review gate at accept (MANDATORY-REVIEW / WAIVABLE with the surface probabilities). One Jev request per lane per event, never per tool call. Everything else — seven role skills, filesystem board, org-relay wake plane, session-discipline hooks — is the upstream org unchanged. Requires herdr >= 0.7 and HERDR_ENV=1; install INSTEAD OF herdr-agent-org-claude, not beside it.",
       "source": {
-        "source": "git-subdir",
-        "url": "skylence-org/claudecode-jev-marketplace",
-        "path": "plugins/herdr-agent-org",
-        "ref": "main"
+        "source": "github",
+        "repo": "skylence-org/rust-binary-org-relay",
+        "ref": "dist"
       },
-      "homepage": "https://github.com/skylence-org/claudecode-jev-marketplace"
+      "homepage": "https://github.com/skylence-org/rust-binary-org-relay"
     },
     {
       "name": "claudecodemonitor-hud-mod",

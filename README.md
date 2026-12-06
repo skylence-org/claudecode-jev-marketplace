@@ -32,7 +32,7 @@ and threshold lives in one `jev-questions.json` per plugin, overridable per box.
   `herdr-agent-org-claude` 2.4.1, with Jev at two event boundaries: `tier-gauge` inside
   `dispatch-worker` (L17 TIER BY BRIEF, measured) and `review-gate-check` at accept (L10 review
   gate, measured). Everything else is the upstream org unchanged.
-  [README](plugins/herdr-agent-org/README.md).
+  [README](https://github.com/skylence-org/rust-binary-org-relay/tree/main/plugin). Source, tests and the org-relay binary live in skylence-org/rust-binary-org-relay; the marketplace installs it from that repo's `dist` branch (plugin plus prebuilt binaries, like annotate).
 - **`claudecodemonitor-hud-mod`** — mod from XVE-BV/claude-marketplace 0.3.1: a band above
   the prompt with the session's model and effort beside the ones your settings set, the
   advisor model, and the git branch. Needs Claude Code 2.1.287 or later.
@@ -90,8 +90,6 @@ send the diff. Hooks and scripts inherit both.
 ```bash
 sh tools/check-parity.sh                                  # jev twins byte-identical, wiring phrases present
 bash plugins/core/tests/jev.test.sh                   # stub-driven, no key, no tokens
-bash plugins/herdr-agent-org/tests/jev/gauge.test.sh  # same
-sh plugins/herdr-agent-org/tests/conduct/run-conduct.sh --self-test
 git config core.hooksPath .githooks                       # once per clone
 ```
 
