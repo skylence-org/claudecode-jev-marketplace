@@ -60,7 +60,8 @@ context). `herdr-setup` installs them with
 /plugin install jev@claudecode-jev-marketplace
 /plugin install herdr-agent-org@claudecode-jev-marketplace   # instead of herdr-agent-org-claude
 /plugin install claudecodemonitor-hud-mod@claudecode-jev-marketplace
-/jev:setup
+/starter:setup
+/jev:setup                                                  # after starter's setup
 ```
 
 Put your key (from https://console.typesafe.ai/keys; never paste it into a chat) in

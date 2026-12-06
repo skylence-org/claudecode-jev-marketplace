@@ -40,10 +40,15 @@ XVE starter's judge-hook also decides `deps.pinned-install` and `deps.manifest-e
 ```bash
 J="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/judge-rules.json"
 if [ ! -f "$J" ]; then
-  echo "$J absent (starter not set up): nothing to disable"
-elif tmp=$(mktemp) && jq '.disable = (((.disable // []) + ["deps.pinned-install","deps.manifest-edit"]) | unique)' "$J" > "$tmp"; then
-  cp "$J" "$J.bak.$(date +%Y%m%d%H%M%S)" && mv "$tmp" "$J" && echo "disabled deps.pinned-install and deps.manifest-edit in $J"
+  echo "$J absent: nothing to disable. If you use starter, run /starter:setup, then re-run /jev:setup."
+elif ! jq -e 'type == "object"' "$J" >/dev/null 2>&1; then
+  echo "$J is not valid JSON: left untouched"
+elif jq -e '(.disable // []) | index("deps.pinned-install") and index("deps.manifest-edit")' "$J" >/dev/null; then
+  echo "deps rules already disabled in $J"
 else
-  rm -f "$tmp"; echo "$J is not valid JSON: left untouched"
+  tmp=$(mktemp)
+  jq '.disable = ((.disable // []) + (["deps.pinned-install","deps.manifest-edit"] - (.disable // [])))' "$J" > "$tmp" \
+    && cp "$J" "$J.bak.$(date +%Y%m%d%H%M%S)" && mv "$tmp" "$J" \
+    && echo "disabled deps.pinned-install and deps.manifest-edit in $J"
 fi
 ```
