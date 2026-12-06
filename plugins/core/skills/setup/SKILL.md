@@ -1,6 +1,6 @@
 ---
 name: setup-skill
-description: One-shot, no-prompt installer for the core Claude Code baseline (core-claude with TypeSafe Jev deciding the judgments). The judge-hook and jev-intent-gate (PreToolUse), writing-guard (PostToolUse) and jev-research-nudge (Stop) run FROM the plugin via its own hooks.json, so this skill installs only the core-hud statusline, writes empty ~/.claude/judge-rules.json and ~/.claude/jev-questions.json overlays, probes the Jev key with `jev doctor`, removes any legacy copy-based hook wiring, and sets the full-bypass permission posture with dynamic workflows disabled plus the core guidelines (Advisor, Decisive Thinking, Coding, Review Mindset, Writing) in the user-scope CLAUDE.md. Invoke as /core:setup on a new machine; never beside core-claude.
+description: One-shot, no-prompt installer for the core Claude Code baseline (core-claude with TypeSafe Jev deciding the judgments). The judge-hook and jev-intent-gate (PreToolUse), writing-guard (PostToolUse) and jev-research-nudge (Stop) run FROM the plugin via its own hooks.json, so this skill writes empty ~/.claude/judge-rules.json and ~/.claude/jev-questions.json overlays, probes the Jev key with `jev doctor`, removes any legacy copy-based hook wiring, and sets the full-bypass permission posture with dynamic workflows disabled plus the core guidelines (Advisor, Decisive Thinking, Coding, Review Mindset, Writing) in the user-scope CLAUDE.md. Invoke as /core:setup on a new machine; never beside core-claude.
 ---
 
 # /core:setup
@@ -11,20 +11,15 @@ All source files live under `$CLAUDE_PLUGIN_ROOT` (the root of this plugin). Run
 
 > Posture note: this skill sets `permissions.defaultMode` to `bypassPermissions`. Per-call permission prompts go away; the judge-hook (PreToolUse) plus its rules become the safety gate. PreToolUse hooks still run under bypass mode, so the gate stays live.
 
-## Step 1: statusline, and retire any legacy hook copies (backup first)
+## Step 1: retire any legacy hook copies
 
-The three hooks are registered by the plugin itself (`hooks/hooks.json`, paths under `${CLAUDE_PLUGIN_ROOT}`), so they update whenever the plugin does and are NOT copied here. Only the statusline is still a copy, because `settings.json.statusLine` takes a plain command path.
+The three hooks are registered by the plugin itself (`hooks/hooks.json`, paths under `${CLAUDE_PLUGIN_ROOT}`), so they update whenever the plugin does and are NOT copied here. Setup does not touch the statusline: an existing `statusLine` in settings.json is left as it is. The plugin still ships `statusline/core-hud.sh` for anyone who wants to wire it by hand.
 
 Older installs have copies at `~/.claude/{judge-hook,writing-guard,research-nudge}.sh` wired by absolute path in settings.json. Leaving them in place would run every hook TWICE (two judges, and two `claude -p` spawns on an escalate rule), so they are backed up and removed here while Step 3 removes their wiring.
 
 ```bash
 mkdir -p ~/.claude
 ts=$(date +%Y%m%d%H%M%S)
-cp "$CLAUDE_PLUGIN_ROOT/statusline/core-hud.sh" ~/.claude/core-hud.sh.new
-[ -f ~/.claude/core-hud.sh ] && cp ~/.claude/core-hud.sh ~/.claude/core-hud.sh.bak.$ts
-mv ~/.claude/core-hud.sh.new ~/.claude/core-hud.sh
-chmod +x ~/.claude/core-hud.sh
-
 for f in judge-hook.sh writing-guard.sh research-nudge.sh; do
   if [ -f ~/.claude/$f ]; then
     mv ~/.claude/$f ~/.claude/$f.retired.$ts
@@ -85,7 +80,7 @@ sh "$CLAUDE_PLUGIN_ROOT/scripts/jev" doctor \
 
 ## Step 3: wire settings.json (backup first; idempotent)
 
-Sets the statusline, the full-bypass posture, `disableWorkflows: true`, `awaySummaryEnabled: false` (disables the session recap), and `promptSuggestionEnabled: false` (no inline ghost text in the input box; it also reads as typed text to any agent classifying a pane's input line, so org send-safety checks get cleaner without it). The settings key is not respected in some builds (anthropics/claude-code#15709), so the undocumented env var `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` is also pinned in `env` and the shell profile alongside it. Adaptive thinking, Claude's auto-memory and the "How is Claude doing?" rating survey have no settings key, so they go in `env` AND are pinned in the shell profile (next block); the survey switch is `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`. It also STRIPS the legacy copy-based hook entries: the plugin registers those three hooks itself now, and leaving a settings.json entry beside it runs each hook twice. Existing unrelated hooks and the deny list are preserved.
+Sets the full-bypass posture, `disableWorkflows: true`, `awaySummaryEnabled: false` (disables the session recap), and `promptSuggestionEnabled: false` (no inline ghost text in the input box; it also reads as typed text to any agent classifying a pane's input line, so org send-safety checks get cleaner without it). The settings key is not respected in some builds (anthropics/claude-code#15709), so the undocumented env var `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` is also pinned in `env` and the shell profile alongside it. Adaptive thinking, Claude's auto-memory and the "How is Claude doing?" rating survey have no settings key, so they go in `env` AND are pinned in the shell profile (next block); the survey switch is `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`. It also STRIPS the legacy copy-based hook entries: the plugin registers those three hooks itself now, and leaving a settings.json entry beside it runs each hook twice. Existing unrelated hooks and the deny list are preserved.
 
 ```bash
 SETTINGS=~/.claude/settings.json
@@ -94,8 +89,7 @@ cp "$SETTINGS" "$SETTINGS.bak.$(date +%Y%m%d%H%M%S)"
 
 tmp=$(mktemp)
 jq '
-  .statusLine = {type: "command", command: "bash ~/.claude/core-hud.sh"}
-  | .disableWorkflows = true
+  .disableWorkflows = true
   | .awaySummaryEnabled = false
   | .promptSuggestionEnabled = false
   | .env = (.env // {})
@@ -140,7 +134,7 @@ ptmp=$(mktemp)
 awk '/# >>> core:env >>>/{s=1} !s{print} /# <<< core:env <<</{s=0; next}' "$PROFILE" > "$ptmp"
 { cat "$ptmp"; printf '\n# >>> core:env >>>\nexport CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1\nexport CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false\nexport CLAUDE_CODE_DISABLE_AUTO_MEMORY=1\nexport CLAUDE_CODE_DISABLE_ORG_MEMORY=1\nexport CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1\n# <<< core:env <<<\n'; } > "$PROFILE"
 rm -f "$ptmp"
-echo "settings.json wired: core-hud, bypassPermissions, disableWorkflows, recap off, prompt suggestions off (settings key + CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false), adaptive-thinking off, memory off, rating survey off; legacy copy-based hook entries stripped (the plugin registers them)"
+echo "settings.json wired: bypassPermissions, disableWorkflows, recap off, prompt suggestions off (settings key + CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false), adaptive-thinking off, memory off, rating survey off; legacy copy-based hook entries stripped (the plugin registers them)"
 echo "shell profile pinned: adaptive-thinking + prompt-suggestion + auto-memory + org-memory + rating survey disabled ($PROFILE)"
 
 echo '--- verify ---'
@@ -215,7 +209,6 @@ core:setup
 plugin hooks                   judge-hook, jev-intent-gate, writing-guard, jev-research-nudge run from ${CLAUDE_PLUGIN_ROOT} (update with the plugin; nothing copied)
 ~/.claude/jev-questions.json   empty overlay written | existing overlay kept
 Jev key                        set via env | file | keychain, jev doctor live | NOT SET (both Jev hooks inert, fail-open; put it in ~/.config/typesafe/api_key, chmod 600, and restart)
-~/.claude/core-hud.sh          installed (statusline; the one file still copied)
 ~/.claude/judge-rules.json     empty overlay written | existing overlay kept | full copy retired to .fullcopy.bak
 ~/.claude/*.sh.retired.*       legacy hook copies retired, if any were present
 ~/.claude/settings.json        wired + VERIFIED (bypassPermissions, disableWorkflows, recap off, prompt suggestions off via settings key and CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false, adaptive-thinking off, auto-memory + org-memory off, rating survey off, legacy hook entries stripped, judge-hook proven live by a real deny)
@@ -224,4 +217,4 @@ Jev key                        set via env | file | keychain, jev doctor live | 
 ~/.claude/.core-version stamped
 ```
 
-Then tell the user: restart Claude Code for the plugin hooks and statusline to take effect, and that `/core:doctor` re-checks all of this read-only at any time. If Step 1 retired any legacy copies, mention that the judge now updates with the plugin and no longer needs a re-run of this skill to pick up rule changes.
+Then tell the user: restart Claude Code for the plugin hooks to take effect, and that `/core:doctor` re-checks all of this read-only at any time. If Step 1 retired any legacy copies, mention that the judge now updates with the plugin and no longer needs a re-run of this skill to pick up rule changes.
