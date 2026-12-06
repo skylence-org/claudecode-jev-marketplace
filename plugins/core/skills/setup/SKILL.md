@@ -13,7 +13,7 @@ All source files live under `$CLAUDE_PLUGIN_ROOT` (the root of this plugin). Run
 
 ## Step 1: retire any legacy hook copies
 
-The three hooks are registered by the plugin itself (`hooks/hooks.json`, paths under `${CLAUDE_PLUGIN_ROOT}`), so they update whenever the plugin does and are NOT copied here. Setup does not touch the statusline: an existing `statusLine` in settings.json is left as it is. The plugin still ships `statusline/core-hud.sh` for anyone who wants to wire it by hand.
+The three hooks are registered by the plugin itself (`hooks/hooks.json`, paths under `${CLAUDE_PLUGIN_ROOT}`), so they update whenever the plugin does and are NOT copied here. core ships no statusline; the HUD band above the prompt is the `claudecodemonitor-hud-mod` plugin. An older install's `~/.claude/core-hud.sh` is retired here and Step 3 drops a `statusLine` that still runs it; any other statusLine is left alone.
 
 Older installs have copies at `~/.claude/{judge-hook,writing-guard,research-nudge}.sh` wired by absolute path in settings.json. Leaving them in place would run every hook TWICE (two judges, and two `claude -p` spawns on an escalate rule), so they are backed up and removed here while Step 3 removes their wiring.
 
@@ -26,6 +26,10 @@ for f in judge-hook.sh writing-guard.sh research-nudge.sh; do
     echo "retired legacy copy ~/.claude/$f -> $f.retired.$ts (the plugin now owns this hook)"
   fi
 done
+if [ -f ~/.claude/core-hud.sh ]; then
+  mv ~/.claude/core-hud.sh ~/.claude/core-hud.sh.retired.$ts
+  echo "retired ~/.claude/core-hud.sh -> core-hud.sh.retired.$ts (core no longer ships a statusline; use claudecodemonitor-hud-mod)"
+fi
 ```
 
 ## Step 2: write the judge-rules OVERLAY (only if absent)
@@ -89,7 +93,8 @@ cp "$SETTINGS" "$SETTINGS.bak.$(date +%Y%m%d%H%M%S)"
 
 tmp=$(mktemp)
 jq '
-  .disableWorkflows = true
+  (if ((.statusLine.command // "") | test("core-hud")) then del(.statusLine) else . end)
+  | .disableWorkflows = true
   | .awaySummaryEnabled = false
   | .promptSuggestionEnabled = false
   | .env = (.env // {})

@@ -31,7 +31,7 @@ grep -qF 'research-nudge.sh' "$CORE/hooks/hooks.json" && ! grep -qF 'jev-researc
 # herdr-agent-org lives in skylence-org/rust-binary-org-relay (plugin/, shipped
 # on its dist branch); its CI checks its jev against plugins/core/scripts/jev.
 
-for f in "$CORE/scripts/jev" "$CORE/hooks/judge-hook.sh" "$CORE/hooks/writing-guard.sh" "$CORE/hooks/jev-intent-gate.sh" "$CORE/hooks/jev-research-nudge.sh" "$CORE/statusline/core-hud.sh"; do
+for f in "$CORE/scripts/jev" "$CORE/hooks/judge-hook.sh" "$CORE/hooks/writing-guard.sh" "$CORE/hooks/jev-intent-gate.sh" "$CORE/hooks/jev-research-nudge.sh"; do
   [ -x "$f" ] || err "$f is not executable"
 done
 

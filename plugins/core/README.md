@@ -21,9 +21,8 @@ hooks would fire twice.
 | **`scripts/jev`** | plugin `scripts/` | The one door to the API: `jev ask <set>`, `jev threshold`, `jev sets`, `jev doctor`, `jev cache-clear`. Fail-open, response cache, audit log (`~/.claude/jev-audit.jsonl`), `JEV_STUB_ANSWERS` for tests. POSIX sh + curl + jq. |
 | **`scripts/jev-questions.json`** | plugin `scripts/` | Every Jev question and threshold, in one file. |
 | **`~/.claude/jev-questions.json`** | your machine | Overlay, empty by default; same shape, recursively merged, for tuning thresholds per box. |
-| `core-hud.sh` | plugin `statusline/` (optional, not installed by setup) | Four-line HUD: model + effort chip + project ⎇ branch stats; gradient context bar; 5h/7d quota lines with a burn-rate engine. Setup leaves `statusLine` alone; wire it by hand if you want it. Unchanged. |
 | Guidelines | `~/.claude/CLAUDE.md` | Advisor, Decisive Thinking, Coding, Review Mindset, Writing — between `core:guidelines` markers. Unchanged, and the marker names are kept so a `core-claude` install's block is replaced in place, not duplicated. |
-| `/core:doctor` | skill | Read-only audit: proves the judge gate by running it, flags double-fire wiring, reports the overlays, statusline drift, guidelines sync, version stamp — plus `jev doctor` (key, question sets, one live `/v1/models` call) and the audit-log tail. |
+| `/core:doctor` | skill | Read-only audit: proves the judge gate by running it, flags double-fire wiring, reports the overlays, a leftover core-hud statusLine, guidelines sync, version stamp — plus `jev doctor` (key, question sets, one live `/v1/models` call) and the audit-log tail. |
 | `/core:session-handoff`, `/core:uninstall-claude`, `/core:purge-claude-user-scope` | skills | Unchanged from core-claude. Two upstream setup skills for a retired substrate are not carried. |
 
 ## Install
@@ -57,7 +56,7 @@ around, and its `env` block has known reliability bugs) and never in a repo.
 
 Uninstall `core-claude` first (`/plugin uninstall core-claude@multi-llm-marketplace`), then
 install this and run `/core:setup`. Everything on disk is compatible: the same
-`~/.claude/judge-rules.json` overlay, the same `core-hud.sh` path, the same fence markers in
+`~/.claude/judge-rules.json` overlay, the same fence markers in
 `CLAUDE.md` and the shell profile. The version stamp moves from `~/.claude/.core-claude-version`
 to `~/.claude/.core-version`; the old file is harmless and can be deleted.
 

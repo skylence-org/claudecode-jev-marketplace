@@ -22,7 +22,7 @@ and threshold lives in one `jev-questions.json` per plugin, overridable per box.
 ## Plugins
 
 - **`core`** — the full Claude Code baseline, forked from `core-claude` 0.9.8:
-  `/core:setup` (judge-hook rules engine, writing-guard, core-hud statusline, CLAUDE.md
+  `/core:setup` (judge-hook rules engine, writing-guard, CLAUDE.md
   guidelines, bypass posture gated by the judge), `/core:doctor`, and the `jev` shell
   helper. Two judgments core-claude spent a `claude -p` subprocess on are Jev's:
   `jev-intent-gate` (PreToolUse: is this pinned dependency version backed by a registry
@@ -33,10 +33,12 @@ and threshold lives in one `jev-questions.json` per plugin, overridable per box.
   `dispatch-worker` (L17 TIER BY BRIEF, measured) and `review-gate-check` at accept (L10 review
   gate, measured). Everything else is the upstream org unchanged.
   [README](https://github.com/skylence-org/rust-binary-org-relay/tree/main/plugin). Source, tests and the org-relay binary live in skylence-org/rust-binary-org-relay; the marketplace installs it from that repo's `dist` branch (plugin plus prebuilt binaries, like annotate).
-- **`claudecodemonitor-hud-mod`** — mod from XVE-BV/claude-marketplace 0.3.1: a band above
-  the prompt with the session's model and effort beside the ones your settings set, the
-  advisor model, and the git branch. Needs Claude Code 2.1.287 or later.
-  [README](plugins/claudecodemonitor-hud-mod/README.md).
+- **`claudecodemonitor-hud-mod`** — the HUD (no statusline): a band above the prompt with
+  the session's model and effort beside the ones your settings set, the advisor model, the
+  git branch and the context meter against the auto-compact window. Listed here by
+  reference: the one copy lives in
+  [XVE-BV/claude-marketplace](https://github.com/XVE-BV/claude-marketplace/tree/main/plugins/claudecodemonitor-hud-mod).
+  Needs Claude Code 2.1.287 or later.
 
 ## Herdr plugins
 

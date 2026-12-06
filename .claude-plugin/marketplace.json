@@ -29,10 +29,10 @@
     },
     {
       "name": "claudecodemonitor-hud-mod",
-      "homepage": "https://github.com/skylence-org/claudecode-jev-marketplace",
+      "homepage": "https://github.com/XVE-BV/claude-marketplace",
       "source": {
         "source": "git-subdir",
-        "url": "skylence-org/claudecode-jev-marketplace",
+        "url": "XVE-BV/claude-marketplace",
         "path": "plugins/claudecodemonitor-hud-mod",
         "ref": "main"
       },

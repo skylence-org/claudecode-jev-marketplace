@@ -24,7 +24,7 @@ jobs:
       # The checker follows the SHEBANG, not the extension.
       - name: shell syntax
         run: |
-          for f in plugins/*/hooks/*.sh plugins/*/scripts/* plugins/*/statusline/*.sh plugins/*/skills/*/*.sh plugins/*/tests/*.sh plugins/*/tests/*/*.sh tools/*.sh .githooks/* herdr-plugins/*/test/*.sh herdr-plugins/org-relay/nudge-deliver herdr-plugins/org-relay/relay-ctl herdr-plugins/org-waker/waker herdr-plugins/aw-context/awctx; do
+          for f in plugins/*/hooks/*.sh plugins/*/scripts/* plugins/*/skills/*/*.sh plugins/*/tests/*.sh plugins/*/tests/*/*.sh tools/*.sh .githooks/* herdr-plugins/*/test/*.sh herdr-plugins/org-relay/nudge-deliver herdr-plugins/org-relay/relay-ctl herdr-plugins/org-waker/waker herdr-plugins/aw-context/awctx; do
             [ -f "$f" ] || continue
             case "$(head -1 "$f")" in
               *bash*) bash -n "$f" || { echo "invalid bash: $f"; exit 1; } ;;
@@ -45,8 +45,6 @@ jobs:
       - name: core suite
         run: bash plugins/core/tests/jev.test.sh
 
-      - name: core-hud context line (auto-compact window, #32)
-        run: bash plugins/core/tests/core-hud.test.sh
 
 
 
