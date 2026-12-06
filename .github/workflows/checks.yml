@@ -42,6 +42,9 @@ jobs:
       - name: parity (jev twins, wiring phrases)
         run: sh tools/check-parity.sh
 
+      - name: guidelines match XVE starter's rule files
+        run: python3 tools/sync-guidelines.py plugins/core/templates/claude-md.md
+
       - name: core suite
         run: bash plugins/core/tests/jev.test.sh
 
