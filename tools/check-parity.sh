@@ -9,29 +9,25 @@ cd "$(dirname "$0")/.." || exit 1
 fail=0
 err() { echo "parity: $*"; fail=1; }
 
-CORE=plugins/core
-
+JEV=plugins/jev
 
 need() { f=$1; shift; for p in "$@"; do grep -qF -- "$p" "$f" || err "$f missing invariant: $p"; done; }
 
-need "$CORE/hooks/hooks.json" "judge-hook" "writing-guard" "jev-intent-gate" "jev-research-nudge"
-need "$CORE/scripts/jev-questions.json" '"research-nudge"' '"deps-pin"'
-need "$CORE/hooks/jev-intent-gate.sh" "deps-pin" "FAIL-OPEN" "exit 2"
-need "$CORE/hooks/jev-research-nudge.sh" "research-nudge" "claude-herdr-org-lanes"
-need "$CORE/skills/setup/SKILL.md" "/core:setup" "jev doctor" "jev-questions.json" "core:guidelines"
-need "$CORE/skills/doctor/SKILL.md" "/core:doctor" "== jev =="
-need "$CORE/templates/claude-md.md" "<!-- BEGIN core:guidelines -->"
-# jev-intent-gate owns the dependency-pin judgments; a copy of either rule in
-# judge-rules.json would judge every pinned install twice.
-for id in deps.pinned-install deps.manifest-edit; do
-  grep -qF "\"$id\"" "$CORE/hooks/judge-rules.json" && err "$CORE/hooks/judge-rules.json still ships $id (jev-intent-gate owns it)"
+need "$JEV/hooks/hooks.json" "jev-intent-gate" "jev-research-nudge"
+need "$JEV/scripts/jev-questions.json" '"research-nudge"' '"deps-pin"'
+need "$JEV/hooks/jev-intent-gate.sh" "deps-pin" "FAIL-OPEN" "exit 2"
+need "$JEV/hooks/jev-research-nudge.sh" "research-nudge" "claude-herdr-org-lanes"
+need "$JEV/skills/setup/SKILL.md" "/jev:setup" "jev doctor" "jev-questions.json" "deps.pinned-install" "deps.manifest-edit"
+# The jev plugin owns only the Jev hooks; the judge and writing-guard live in
+# XVE starter, and wiring them here again would fire them twice.
+for h in judge-hook writing-guard; do
+  grep -qF "$h" "$JEV/hooks/hooks.json" && err "$JEV/hooks/hooks.json wires $h (XVE starter owns it)"
 done
-grep -qF 'research-nudge.sh' "$CORE/hooks/hooks.json" && ! grep -qF 'jev-research-nudge.sh' "$CORE/hooks/hooks.json" && err "hooks.json wires the haiku research-nudge instead of jev-research-nudge"
 
 # herdr-agent-org lives in skylence-org/rust-binary-org-relay (plugin/, shipped
-# on its dist branch); its CI checks its jev against plugins/core/scripts/jev.
+# on its dist branch); its CI checks its jev against plugins/jev/scripts/jev.
 
-for f in "$CORE/scripts/jev" "$CORE/hooks/judge-hook.sh" "$CORE/hooks/writing-guard.sh" "$CORE/hooks/jev-intent-gate.sh" "$CORE/hooks/jev-research-nudge.sh"; do
+for f in "$JEV/scripts/jev" "$JEV/hooks/jev-intent-gate.sh" "$JEV/hooks/jev-research-nudge.sh"; do
   [ -x "$f" ] || err "$f is not executable"
 done
 

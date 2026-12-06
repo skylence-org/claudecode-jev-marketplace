@@ -21,13 +21,11 @@ and threshold lives in one `jev-questions.json` per plugin, overridable per box.
 
 ## Plugins
 
-- **`core`** — the full Claude Code baseline, forked from `core-claude` 0.9.8:
-  `/core:setup` (judge-hook rules engine, writing-guard, CLAUDE.md
-  guidelines, bypass posture gated by the judge), `/core:doctor`, and the `jev` shell
-  helper. Two judgments core-claude spent a `claude -p` subprocess on are Jev's:
-  `jev-intent-gate` (PreToolUse: is this pinned dependency version backed by a registry
-  lookup?) and `jev-research-nudge` (Stop: did the last turn hedge a checkable fact?).
-  Replaces core-claude; never install both. [README](plugins/core/README.md).
+- **`jev`**: the `jev` shell helper and the two Claude Code hooks that ask it instead of
+  spawning `claude -p`: `jev-intent-gate` (PreToolUse: is this pinned dependency version backed
+  by a registry lookup?) and `jev-research-nudge` (Stop: did the last turn hedge a checkable
+  fact?). `/jev:setup` writes the question overlay, probes the key and hands starter's two
+  deps rules to Jev. [README](plugins/jev/README.md).
 - **`herdr-agent-org`** — the Skylence herdr agent-org, forked from
   `herdr-agent-org-claude` 2.4.1, with Jev at two event boundaries: `tier-gauge` inside
   `dispatch-worker` (L17 TIER BY BRIEF, measured) and `review-gate-check` at accept (L10 review
@@ -39,6 +37,11 @@ and threshold lives in one `jev-questions.json` per plugin, overridable per box.
   reference: the one copy lives in
   [XVE-BV/claude-marketplace](https://github.com/XVE-BV/claude-marketplace/tree/main/plugins/claudecodemonitor-hud-mod).
   Needs Claude Code 2.1.287 or later.
+- **`starter`**: XVE's Claude Code baseline (judge-hook with its full ruleset,
+  writing-guard, guidelines as `~/.claude/rules` files, settings, doctor, session-handoff),
+  listed by reference from
+  [XVE-BV/claude-marketplace](https://github.com/XVE-BV/claude-marketplace/tree/main/plugins/starter).
+  Uninstall and purge live in XVE's `destructive` plugin.
 
 ## Herdr plugins
 
@@ -53,10 +56,11 @@ context). `herdr-setup` installs them with
 
 ```
 /plugin marketplace add skylence-org/claudecode-jev-marketplace
-/plugin install core@claudecode-jev-marketplace              # instead of core-claude
+/plugin install starter@claudecode-jev-marketplace
+/plugin install jev@claudecode-jev-marketplace
 /plugin install herdr-agent-org@claudecode-jev-marketplace   # instead of herdr-agent-org-claude
 /plugin install claudecodemonitor-hud-mod@claudecode-jev-marketplace
-/core:setup
+/jev:setup
 ```
 
 Put your key (from https://console.typesafe.ai/keys; never paste it into a chat) in
@@ -65,7 +69,7 @@ same on Windows, macOS and Linux, and reaches processes a shell export never doe
 split panes, daemon-routed shell calls). `jev` also honours a `TYPESAFE_API_KEY` environment
 variable (it wins when set) and, on macOS, a Keychain item of that name. Without a key every
 Jev call is fail-open: hooks allow, dispatches go ungauged, and one stderr line says so.
-`sh plugins/core/scripts/jev doctor` prints which source it found.
+`sh plugins/jev/scripts/jev doctor` prints which source it found.
 
 ## What leaves the box
 
@@ -91,7 +95,7 @@ send the diff. Hooks and scripts inherit both.
 
 ```bash
 sh tools/check-parity.sh                                  # jev twins byte-identical, wiring phrases present
-bash plugins/core/tests/jev.test.sh                   # stub-driven, no key, no tokens
+bash plugins/jev/tests/jev.test.sh                    # stub-driven, no key, no tokens
 git config core.hooksPath .githooks                       # once per clone
 ```
 

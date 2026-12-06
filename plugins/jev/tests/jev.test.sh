@@ -1,5 +1,5 @@
 #!/bin/bash
-# jev.test.sh: regression tests for the jev helper and both core hooks.
+# jev.test.sh: regression tests for the jev helper and both Jev hooks.
 #
 # Every case runs the REAL scripts as Claude Code does — hook JSON on stdin,
 # verdict from exit status / stdout — with JEV_STUB_ANSWERS supplying the
@@ -7,7 +7,7 @@
 # nothing. CI asserts the stub is in use (grep below) so that never changes
 # silently.
 #
-# Run: bash plugins/core/tests/jev.test.sh
+# Run: bash plugins/jev/tests/jev.test.sh
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -131,7 +131,6 @@ run_gate mcp__plugin_skyline-claude_skyline__run '{"argv":["pnpm","add","zod@3.2
 # hooks.json matchers must select those names, and nothing read-only.
 HJ="$PLUGIN/hooks/hooks.json"
 gm=$(jq -r '.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("jev-intent-gate"))) | .matcher' "$HJ")
-wm=$(jq -r '.hooks.PostToolUse[] | select(any(.hooks[]; .command | test("writing-guard"))) | .matcher' "$HJ")
 for t in Bash Write Edit mcp__skyline__skyline_run mcp__plugin_skyline-claude_skyline__run \
          mcp__plugin_skyline-claude_skyline__run_batch mcp__plugin_skyline-claude_skyline__run_job \
          mcp__plugin_skyline-claude_skyline__create mcp__plugin_skyline-claude_skyline__edit; do
@@ -139,10 +138,6 @@ for t in Bash Write Edit mcp__skyline__skyline_run mcp__plugin_skyline-claude_sk
 done
 printf '%s' mcp__plugin_skyline-claude_skyline__run_query | grep -qE "$gm" \
   && bad "intent-gate matcher selects run_query" "$gm" || ok "intent-gate matcher skips read-only run_query"
-for t in Write Edit mcp__skyline__skyline_create mcp__plugin_skyline-claude_skyline__create \
-         mcp__plugin_skyline-claude_skyline__edit; do
-  printf '%s' "$t" | grep -qE "$wm" && ok "writing-guard matcher selects $t" || bad "writing-guard matcher misses $t" "$wm"
-done
 
 # The lookup is a TOOL CALL in the transcript, not a user message: a visible
 # `npm view` settles the gate in code, no Jev call at all.
@@ -186,5 +181,5 @@ rm -f "/tmp/claude-herdr-org-lanes-orgsess"
 [ -z "$OUT" ] && ok "org session marker: silent" || bad "org session" "out=$OUT"
 
 echo
-echo "core: $PASS passed, $FAIL failed"
+echo "jev: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ] || exit 1

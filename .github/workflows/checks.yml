@@ -42,34 +42,16 @@ jobs:
       - name: parity (jev twins, wiring phrases)
         run: sh tools/check-parity.sh
 
-      - name: guidelines match XVE starter's rule files
-        run: python3 tools/sync-guidelines.py plugins/core/templates/claude-md.md
-
-      - name: core suite
-        run: bash plugins/core/tests/jev.test.sh
-
-
-
-
-
-
-
-
-      # macOS only, matching upstream: the judge-hook suite leans on BSD/GNU
-      # fallbacks (stat -f vs -c, base64 -D vs -d) and is only ever verified on
-      # the platform it ships to. It stubs the claude CLI for the escalate paths.
-      - name: judge-hook suite (unchanged from core-claude)
-        if: matrix.os == 'macos-latest'
-        run: bash plugins/core/hooks/judge-hook.test.sh
+      - name: jev suite
+        run: bash plugins/jev/tests/jev.test.sh
 
       # The suites drive the models through stubs and never export a key. If
       # that ever stops being true these jobs start costing money, which is
       # worth noticing.
       - name: assert the suites made no live model call
         run: |
-          grep -q 'JEV_STUB_ANSWERS' plugins/core/tests/jev.test.sh || { echo "core suite no longer stubs Jev"; exit 1; }
-          grep -q 'unset TYPESAFE_API_KEY' plugins/core/tests/jev.test.sh || { echo "core suite does not clear the key"; exit 1; }
-          grep -q 'stub_claude' plugins/core/hooks/judge-hook.test.sh || { echo "judge-hook suite no longer stubs the CLI"; exit 1; }
+          grep -q 'JEV_STUB_ANSWERS' plugins/jev/tests/jev.test.sh || { echo "jev suite no longer stubs Jev"; exit 1; }
+          grep -q 'unset TYPESAFE_API_KEY' plugins/jev/tests/jev.test.sh || { echo "jev suite does not clear the key"; exit 1; }
 
   # The org-relay daemon (the org's message bus, L6) is built, tested and
   # released in skylence-org/rust-binary-org-relay; this job covers the herdr

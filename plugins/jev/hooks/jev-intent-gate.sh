@@ -2,8 +2,9 @@
 # jev-intent-gate.sh — PreToolUse hook. The two dependency rules that
 # core-claude's judge-hook ships as class=escalate (deps.pinned-install,
 # deps.manifest-edit), decided by ONE Jev request instead of a `claude -p`
-# subprocess. In core those two rules are REMOVED from judge-rules.json
-# (this hook owns them), so a pinned install is judged exactly once.
+# subprocess. With XVE starter's judge-hook also installed, disable those two
+# ids in ~/.claude/judge-rules.json (/jev:setup does it) so a pinned install
+# is judged exactly once.
 #
 # Why these two and not the rest of judge-rules.json: deny/allow rules are
 # regex and belong in code; the gated rule is a fact probe and belongs in code;
