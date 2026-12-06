@@ -7,23 +7,24 @@ orchestrator's turn (operator prompts queued behind a listener that re-armed
 every 50s) and still died with every turn end. The wake plane is TASK-DRIVEN
 as of 1.0.
 
-**Source of truth (1.5.0):** this directory, `herdr-plugins/org-relay` in
-skylence-org/claudecode-jev-marketplace. The multi-llm-marketplace copy
-stopped at 1.4.1 (commit 965ec72, 2026-09-19); this repo then changed the
-crate (df40d17, `relay_send` live_await) under the same 1.4.1, so two
-different builds carried one version. From 1.5.0 on, every change to `src/`
-or `build.rs` bumps the crate version, and `tools/check-parity.sh` fails a
-change that does not; it also keeps `Cargo.toml`, `Cargo.lock` and
-`herdr-plugin.toml` on the same version.
+**Source:** the Rust daemon lives in
+[skylence-org/rust-binary-org-relay](https://github.com/skylence-org/rust-binary-org-relay)
+(moved out of this directory with its history). This directory is the herdr
+plugin only: `herdr-plugin.toml`, `relay-ctl`, `nudge-deliver` and the shell
+suites. `relay-ctl` pins `RELAY_VERSION`, downloads that release's binary for
+the platform (macOS or Linux, arm64 or x64) into `bin/`, and verifies it
+against the release's `SHA256SUMS`. `tools/check-parity.sh` keeps
+`RELAY_VERSION` and `herdr-plugin.toml` on the same version. To ship a new
+daemon: release it in that repo, then bump both here.
 
-**Install from this repo:** `cd herdr-plugins/org-relay && cargo build
---release && sh relay-ctl install-daemon`. install-daemon refuses a dirty
-build, copies the binary to a versioned slot under
-`~/.local/libexec/org-relay/`, repoints `current`, restarts launchd, and
-verifies the served sha. Then `sh relay-ctl status`: its first line names
-the build (`org-relay: build 1.5.0 sha <sha> built <ts> from <origin remote>
-<source dir>`); the same `build` object is in `relay_status` and `GET
-/status`. A daemon whose build has no `remote` predates 1.5.0.
+**Install:** `sh relay-ctl install-daemon` (no Rust toolchain needed).
+install-daemon fetches the pinned binary if absent, refuses a dirty build,
+copies it to a versioned slot under `~/.local/libexec/org-relay/`, repoints
+`current`, restarts launchd, and verifies the served sha. A local build:
+`ORG_RELAY_BIN=/path/to/target/release/org-relay sh relay-ctl install-daemon`.
+Then `sh relay-ctl status`: its first line names the build (`org-relay:
+build 1.5.0 sha <sha> built <ts> from <origin remote> <source dir>`); the
+same `build` object is in `relay_status` and `GET /status`.
 
 **Design (settled):** data plane = SQLite queue — ONE box-wide db for every
 org (`~/.config/herdr/org-relay/relay.db`, set as ORG_RELAY_DB by the launchd
@@ -113,18 +114,11 @@ relay_observability_status` over the audit / access / nudge JSONL streams.
   daemon on the same db is unaffected), stamped when relay_inbox or a waking
   relay_await first hands a row over.
 
-Layout: `src/queue.rs` (data plane + awaiter and last-seen registries + stats),
-`src/server.rs` (rmcp handler + guide gate + SEP-2663 tasks), `src/guide.rs`
-(guide text + pinned refusal), `src/nudge.rs` (watchdog), `src/main.rs`
-(axum serve + /health + /status + /send), `relay-ctl` (daemon control,
-`send`, `purge`), `test/` (concurrency smoke, nudge classify, relay-ctl
-send and purge suites).
+Layout: the daemon's source and its concurrency smoke are in
+rust-binary-org-relay. Here: `relay-ctl` (fetch, daemon control, `send`,
+`purge`), `nudge-deliver`, `test/` (nudge classify, relay-ctl send, purge and
+link suites).
 
-Status: 1.5.0 — gate: `cargo test` and the concurrency smoke in the
-org-relay CI job, plus the relay-ctl send and purge suites. History,
-1.0.0 — compiled, `cargo test` green (gate transitions, pinned
-refusal text, nudge predicate incl. task-backed suppression, guide hash,
-tool-def deserialization), wire-smoked end to end (gate refusal → unlock →
-send → task handle → tasks/get result → gate re-arms for a fresh session →
-in-call timeout with retry:true). Deploy: `cargo build --release`, then re-run
-`sh relay-ctl install-daemon` so launchd runs the 1.0 binary.
+Status: 1.5.0 — gate: `cargo test` and the concurrency smoke in
+rust-binary-org-relay's CI and release workflow; the relay-ctl suites in this
+repo's checks.

@@ -42,12 +42,12 @@ If the checkout is gone, re-clone it to the same path before linking. Then: `her
 
 **Consumer box:** `herdr plugin install skylence-org/claudecode-jev-marketplace/herdr-plugins/org-relay --yes`
 
-Then daemonize and wire the client, from the installed plugin dir (`herdr plugin list` prints it; `relay-ctl` needs `cargo` on PATH for the first build):
+Then daemonize and wire the client, from the installed plugin dir (`herdr plugin list` prints it; `relay-ctl` downloads the pinned prebuilt binary from skylence-org/rust-binary-org-relay on first use, no Rust toolchain needed):
 
 ```bash
 sh <plugin-dir>/relay-ctl install-daemon
 ```
-What that does as of 1.3: builds if needed, REFUSES a binary from a dirty
+What that does as of 1.3: fetches the pinned binary if needed, REFUSES a binary from a dirty
 git tree (a consumer-box plugin snapshot has no .git and installs with an
 "unknown provenance" warning instead), copies the binary to a versioned slot
 under `~/.local/libexec/org-relay/`, repoints the `current` symlink that
