@@ -4,6 +4,9 @@
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
+# relay-ctl prefers a herdr-agent-org plugin binary under ~/.claude; keep the
+# real one on this box out of reach so the stubbed download path is tested.
+mkdir -p "$T/home"; export HOME="$T/home"
 trap 'rm -rf "$T"' EXIT
 fail=0
 ok() { echo "ok   $1"; }
