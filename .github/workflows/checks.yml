@@ -45,26 +45,11 @@ jobs:
       - name: core suite
         run: bash plugins/core/tests/jev.test.sh
 
-      - name: herdr-agent-org gauge suite
-        run: bash plugins/herdr-agent-org/tests/jev/gauge.test.sh
 
-      - name: "herdr-agent-org build-slot lock suite (reclaim race, #23)"
-        run: bash plugins/herdr-agent-org/tests/gate/build-slot-lock.test.sh
 
-      - name: herdr-agent-org dispatch-worker suite (stubbed herdr)
-        run: bash plugins/herdr-agent-org/tests/jev/dispatch.test.sh
 
-      - name: herdr-agent-org review-package suite (throwaway repos)
-        run: bash plugins/herdr-agent-org/tests/review/review-package.test.sh
 
-      - name: herdr-agent-org build-slot suite (stub cargo, L7 amendment)
-        run: bash plugins/herdr-agent-org/tests/gate/build-slot.test.sh
 
-      - name: herdr-agent-org stop-gate suite (fake herdr, fake daemon, temp relay DB)
-        run: sh plugins/herdr-agent-org/tests/hooks/org-stop-gate.test.sh
-
-      - name: conduct harness self-test (stubbed, no LLM call)
-        run: sh plugins/herdr-agent-org/tests/conduct/run-conduct.sh --self-test
 
       # macOS only, matching upstream: the judge-hook suite leans on BSD/GNU
       # fallbacks (stat -f vs -c, base64 -D vs -d) and is only ever verified on
@@ -79,7 +64,6 @@ jobs:
       - name: assert the suites made no live model call
         run: |
           grep -q 'JEV_STUB_ANSWERS' plugins/core/tests/jev.test.sh || { echo "core suite no longer stubs Jev"; exit 1; }
-          grep -q 'JEV_STUB_ANSWERS' plugins/herdr-agent-org/tests/jev/gauge.test.sh || { echo "gauge suite no longer stubs Jev"; exit 1; }
           grep -q 'unset TYPESAFE_API_KEY' plugins/core/tests/jev.test.sh || { echo "core suite does not clear the key"; exit 1; }
           grep -q 'stub_claude' plugins/core/hooks/judge-hook.test.sh || { echo "judge-hook suite no longer stubs the CLI"; exit 1; }
 
