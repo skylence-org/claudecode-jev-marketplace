@@ -8,7 +8,7 @@
 # symlink repoint away. Legacy repo-path deployment is gone on purpose.
 set -u
 # Resolve through symlinks: install-daemon links this script into
-# ~/.local/bin, and DIR must still name the crate (target/, nudge-deliver).
+# ~/.local/bin, and DIR must still name the plugin dir (bin/, nudge-deliver).
 SELF=$0
 while [ -L "$SELF" ]; do
   link=$(readlink "$SELF")
@@ -19,7 +19,14 @@ DIR=$(cd "$(dirname "$SELF")" && pwd)
 # `relay-ctl send ...` (RELAY_CTL_BIN_DIR overrides, for tests).
 CLI_DIR="${RELAY_CTL_BIN_DIR:-$HOME/.local/bin}"
 PORT="${ORG_RELAY_PORT:-7431}"
-BIN="$DIR/target/release/org-relay"
+# The daemon binary comes prebuilt from skylence-org/rust-binary-org-relay's
+# GitHub release for RELAY_VERSION, checksum-verified against its SHA256SUMS.
+# The file name carries the version, so bumping RELAY_VERSION forces a fresh
+# download (a "fetch if missing" keyed on a fixed name would reinstall the old
+# binary after an update). ORG_RELAY_BIN points at a local build instead.
+RELAY_VERSION=1.5.0
+RELAY_REPO="${ORG_RELAY_REPO:-skylence-org/rust-binary-org-relay}"
+BIN="${ORG_RELAY_BIN:-$DIR/bin/org-relay-$RELAY_VERSION}"
 PIDFILE="${TMPDIR:-/tmp}/org-relay.$PORT.pid"
 LABEL=com.skylence.org-relay
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -34,11 +41,33 @@ BOX_DB="$HOME/.config/herdr/org-relay/relay.db"
 
 alive() { curl -s -m 2 "http://127.0.0.1:$PORT/health" 2>/dev/null | grep -q ok; }
 served_sha() { curl -s -m 3 "http://127.0.0.1:$PORT/health" 2>/dev/null | jq -r '.build.sha // empty' 2>/dev/null; }
+asset_name() {
+  case "$(uname -s)" in Darwin) os=darwin ;; Linux) os=linux ;; *) return 1 ;; esac
+  case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; x86_64|amd64) arch=x64 ;; *) return 1 ;; esac
+  echo "org-relay-$os-$arch"
+}
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
 ensure_bin() {
-  if [ ! -x "$BIN" ]; then
-    echo "org-relay: no release binary; building..." >&2
-    (cd "$DIR" && cargo build --release >/dev/null 2>&1) || { echo "org-relay: build failed" >&2; exit 1; }
+  [ -x "$BIN" ] && return 0
+  [ -n "${ORG_RELAY_BIN:-}" ] && { echo "org-relay: ORG_RELAY_BIN=$BIN is not an executable file" >&2; exit 1; }
+  asset=$(asset_name) || { echo "org-relay: no prebuilt binary for $(uname -s) $(uname -m); build $RELAY_REPO and set ORG_RELAY_BIN" >&2; exit 1; }
+  url="https://github.com/$RELAY_REPO/releases/download/v$RELAY_VERSION"
+  echo "org-relay: downloading $asset v$RELAY_VERSION from $RELAY_REPO..." >&2
+  mkdir -p "$DIR/bin"
+  tmp="$DIR/bin/.$asset.$$"
+  if ! curl -fsSL -m 120 -o "$tmp" "$url/$asset" || ! curl -fsSL -m 30 -o "$tmp.sums" "$url/SHA256SUMS"; then
+    rm -f "$tmp" "$tmp.sums"; echo "org-relay: download failed ($url/$asset)" >&2; exit 1
   fi
+  want=$(awk -v a="$asset" '$2 == a || $2 == "*"a {print $1}' "$tmp.sums")
+  got=$(sha256_of "$tmp")
+  rm -f "$tmp.sums"
+  if [ -z "$want" ] || [ "$want" != "$got" ]; then
+    rm -f "$tmp"; echo "org-relay: CHECKSUM MISMATCH for $asset (want ${want:-none}, got $got); not installing" >&2; exit 1
+  fi
+  chmod +x "$tmp" && mv "$tmp" "$BIN"
+  echo "org-relay: $asset v$RELAY_VERSION verified ($got)" >&2
 }
 runnable() {
   # The installed daemon binary when present, else the repo build (ad-hoc dev).
@@ -108,7 +137,7 @@ link_cli() {
 case "${1:-status}" in
   run)
     # Foreground exec for launchd-free ad-hoc use.
-    B=$(runnable)
+    B=$(runnable) || exit 1
     mkdir -p "$(dirname "${ORG_RELAY_DB:-$BOX_DB}")"
     ORG_RELAY_NUDGE_HELPER="${ORG_RELAY_NUDGE_HELPER:-$DIR/nudge-deliver}" ORG_RELAY_DB="${ORG_RELAY_DB:-$BOX_DB}" exec "$B"
     ;;
@@ -181,7 +210,7 @@ case "${1:-status}" in
       sleep 2
       alive && { echo "org-relay: started via launchd on :$PORT"; exit 0; }
     fi
-    B=$(runnable)
+    B=$(runnable) || exit 1
     mkdir -p "$(dirname "${ORG_RELAY_DB:-$BOX_DB}")"
     ORG_RELAY_NUDGE_HELPER="${ORG_RELAY_NUDGE_HELPER:-$DIR/nudge-deliver}" ORG_RELAY_DB="${ORG_RELAY_DB:-$BOX_DB}" nohup "$B" >>"${TMPDIR:-/tmp}/org-relay.$PORT.log" 2>&1 &
     echo $! > "$PIDFILE"
@@ -334,5 +363,10 @@ case "${1:-status}" in
     fi
     ;;
   link-cli) link_cli ;;
-  *) echo "usage: relay-ctl start|stop|status|run|install-daemon|rollback|send|purge|link-cli" >&2; exit 2 ;;
+  fetch)
+    # Download + checksum-verify the pinned binary (no daemon touched).
+    ensure_bin
+    "$BIN" --version
+    ;;
+  *) echo "usage: relay-ctl start|stop|status|run|install-daemon|rollback|send|purge|link-cli|fetch" >&2; exit 2 ;;
 esac
