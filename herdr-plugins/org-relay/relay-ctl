@@ -24,7 +24,7 @@ PORT="${ORG_RELAY_PORT:-7431}"
 # The file name carries the version, so bumping RELAY_VERSION forces a fresh
 # download (a "fetch if missing" keyed on a fixed name would reinstall the old
 # binary after an update). ORG_RELAY_BIN points at a local build instead.
-RELAY_VERSION=1.10.0
+RELAY_VERSION=1.10.1
 RELAY_REPO="${ORG_RELAY_REPO:-skylence-org/rust-binary-org-relay}"
 BIN="${ORG_RELAY_BIN:-$DIR/bin/org-relay-$RELAY_VERSION}"
 # The herdr-agent-org Claude plugin (1.7.0+, from the relay repo's dist branch)
