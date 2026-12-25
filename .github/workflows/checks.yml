@@ -10,14 +10,12 @@ permissions:
 
 jobs:
   # Every script here is POSIX sh or bash over curl + jq, and the suites are
-  # stub-driven, so both platforms the plugins ship to run the same jobs. The
-  # macOS leg exists for the BSD fallbacks (base64 -D, shasum, no GNU date %N).
+  # stub-driven. Linux only: GitHub gave the macOS job no runner. Run these steps
+  # on a Mac before a merge that touches a script, for the BSD fallbacks
+  # (base64 -D, shasum, no GNU date %N).
   suites:
-    name: shell suites (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: shell suites
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
