@@ -8,7 +8,8 @@
 # branch switches, moves, removal) can never touch a running daemon, and
 # rollback is a symlink repoint away. Legacy repo-path deployment is gone on
 # purpose. To update, run install-daemon from an up-to-date plugin checkout:
-# the installed copy carries an old RELAY_VERSION and refuses.
+# the installed copy carries an old RELAY_VERSION and refuses. status exits 1
+# with one error line when the daemon is serving but cannot deliver nudges.
 set -u
 # Resolve through symlinks: install-daemon links ~/.local/bin/relay-ctl to the
 # copy under LIBEXEC, and DIR must name the dir the script really lives in
@@ -387,7 +388,7 @@ case "${1:-status}" in
       if command -v relay-ctl >/dev/null 2>&1; then
         echo "org-relay: cli $DIR/relay-ctl (on PATH as relay-ctl)"
       else
-        echo "org-relay: cli $DIR/relay-ctl (not on PATH: call it by this path, or run install-daemon to link it into $CLI_DIR)"
+        echo "org-relay: cli $DIR/relay-ctl (not on PATH: call it by this path, or run install-daemon from a plugin checkout to link it into $CLI_DIR)"
       fi
       # rmcp streamable HTTP needs an MCP handshake per session, so the CLI
       # reads the plain GET /status mirror (never guide-gated); it carries the
@@ -398,6 +399,21 @@ case "${1:-status}" in
         printf '%s' "$st" | jq -r '.build // {} | "org-relay: build \(.version // "?") sha \(.sha // "?")\(if .dirty then "-dirty" else "" end) built \(.built_at // "?") from \(.remote // "unknown remote (pre-1.5.0 build)") \(.source_dir // "")"' 2>/dev/null
       fi
       printf '%s\n' "$st"
+      # A daemon whose nudge helper is gone still answers /health and keeps
+      # queueing; say so, or nobody learns that recipients are never woken.
+      # Daemons since 1.11.5 report nudge.error; older ones a null helper.
+      if command -v jq >/dev/null 2>&1; then
+        dead=$(printf '%s' "$st" | jq -r 'if .nudge.enabled != true then empty
+          elif (.nudge.error | type) == "string" and .nudge.error != "" then .nudge.error | split("\n") | join(" ")
+          elif (.nudge | has("error") | not) and .nudge.helper == null then "the daemon has no helper (nudge.helper is null)"
+          else empty end' 2>/dev/null)
+        if [ -n "$dead" ]; then
+          printf '%s\n' "org-relay: ERROR: nudges are not delivered: $dead; run install-daemon from an up-to-date plugin checkout" >&2
+          exit 1
+        fi
+      else
+        echo "org-relay: nudge state not checked (jq missing)"
+      fi
     else
       echo "org-relay: not running on :$PORT"; exit 1
     fi

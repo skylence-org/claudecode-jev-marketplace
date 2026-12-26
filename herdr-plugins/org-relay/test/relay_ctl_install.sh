@@ -60,7 +60,7 @@ for t in dirname readlink cat grep; do ln -s "$(command -v "$t")" "$T/nojq/$t"; 
 
 pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $1"; }
-bad() { fail=$((fail + 1)); echo "FAIL $1: $2"; }
+bad() { fail=$((fail + 1)); printf 'FAIL %s: %s\n' "$1" "$2"; }
 check() { # check <name> <command...>
   name=$1; shift
   if "$@"; then ok "$name"; else bad "$name" "rc=${RC:-} out=${OUT:-} err=${ERR:-}"; fi
@@ -150,7 +150,7 @@ one_error_line() { [ "$RC" -ne 0 ] && [ "$(grep -c . "$T/err")" -eq 1 ] && grep 
 quiet_ok() { [ "$RC" -eq 0 ] && [ -z "$ERR" ]; }
 status_of '{"enabled":true,"helper":"/h","error":"helper exited 127"}'
 check "nudge.error set: one error line, non-zero" one_error_line "helper exited 127"
-status_of '{"enabled":true,"helper":"/h","error":"first\\nsecond"}'
+status_of '{"enabled":true,"helper":"/h","error":"first\nsecond"}'
 check "a two-line nudge.error stays on one line" one_error_line "first second"
 status_of '{"enabled":true,"helper":null}'
 check "older daemon, helper null: one error line, non-zero" one_error_line "nudge.helper is null"
