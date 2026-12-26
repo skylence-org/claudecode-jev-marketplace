@@ -26,6 +26,30 @@ Then `sh relay-ctl status`: its first line names the build (`org-relay:
 build 1.5.0 sha <sha> built <ts> from <origin remote> <source dir>`); the
 same `build` object is in `relay_status` and `GET /status`.
 
+**Installed files:** nothing the daemon or the command needs stays in the
+checkout, which may move or go after the install.
+
+| Path | What |
+| --- | --- |
+| `~/.local/libexec/org-relay/org-relay-<version>+<sha>` | binary slots, newest 3 kept |
+| `~/.local/libexec/org-relay/current` | link to the slot launchd runs |
+| `~/.local/libexec/org-relay/relay-ctl`, `nudge-deliver` | copies of the scripts |
+| `~/.local/bin/relay-ctl` | link to the copied `relay-ctl` |
+
+**Update:** run `sh relay-ctl install-daemon` from an up-to-date plugin
+checkout. The installed copy refuses `install-daemon` and `fetch` (exit 2),
+because its `RELAY_VERSION` is the one from the last install and would put that
+daemon back. `link-cli` from a checkout refreshes the two copies without
+touching the daemon.
+
+**Nudge error:** `relay-ctl status` prints one `org-relay: ERROR: nudges are
+not delivered` line on stderr and exits 1 when nudges are on and the daemon
+reports `nudge.error` (1.11.5 and later), or an older daemon reports no helper.
+Messages still queue, but idle recipients are not woken. The line carries the
+daemon's own `nudge.error` text; for an older daemon it says to run
+`install-daemon` from a checkout. Without `jq`, status says the nudge state was
+not checked.
+
 **Design (settled):** data plane = SQLite queue — ONE box-wide db for every
 org (`~/.config/herdr/org-relay/relay.db`, set as ORG_RELAY_DB by the launchd
 plist; the `$HERDR_ORG_ROOT/relay.db` fallback only applies to ad-hoc runs
@@ -116,8 +140,8 @@ relay_observability_status` over the audit / access / nudge JSONL streams.
 
 Layout: the daemon's source and its concurrency smoke are in
 rust-binary-org-relay. Here: `relay-ctl` (fetch, daemon control, `send`,
-`purge`), `nudge-deliver`, `test/` (nudge classify, relay-ctl send, purge and
-link suites).
+`purge`), `nudge-deliver`, `test/` (nudge classify, relay-ctl send, purge,
+link, fetch and install suites).
 
 Status: 1.5.0 — gate: `cargo test` and the concurrency smoke in
 rust-binary-org-relay's CI and release workflow; the relay-ctl suites in this

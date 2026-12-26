@@ -3,12 +3,17 @@
 # MCP server. install-daemon is the production path: it refuses a dirty tree,
 # copies the release binary to a VERSIONED slot outside the repo, repoints the
 # `current` symlink, restarts launchd, and verifies the served sha matches the
-# installed one. The plist execs the symlink, so repo churn (cargo clean,
-# branch switches, moves) can never touch a running daemon, and rollback is a
-# symlink repoint away. Legacy repo-path deployment is gone on purpose.
+# installed one. It also copies this script and nudge-deliver beside the binary;
+# the plist and the CLI link use those copies, so repo churn (cargo clean,
+# branch switches, moves, removal) can never touch a running daemon, and
+# rollback is a symlink repoint away. Legacy repo-path deployment is gone on
+# purpose. To update, run install-daemon from an up-to-date plugin checkout:
+# the installed copy carries an old RELAY_VERSION and refuses. status exits 1
+# with one error line when the daemon is serving but cannot deliver nudges.
 set -u
-# Resolve through symlinks: install-daemon links this script into
-# ~/.local/bin, and DIR must still name the plugin dir (bin/, nudge-deliver).
+# Resolve through symlinks: install-daemon links ~/.local/bin/relay-ctl to the
+# copy under LIBEXEC, and DIR must name the dir the script really lives in
+# (bin/, nudge-deliver).
 SELF=$0
 while [ -L "$SELF" ]; do
   link=$(readlink "$SELF")
@@ -93,7 +98,7 @@ write_plist_and_bootstrap() {
   # The nudge watchdog shells out to herdr (via nudge-deliver), and launchd's
   # default PATH does not contain the herdr install dir: bake the resolving
   # PATH and an explicit HERDR_BIN_PATH into the plist at install time. The
-  # helper path is pinned too, since the daemon no longer lives beside it.
+  # helper path is pinned too, to the copy install-daemon keeps in LIBEXEC.
   HERDR_RESOLVED=$(command -v "${HERDR_BIN_PATH:-herdr}" 2>/dev/null || echo herdr)
   cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -106,7 +111,7 @@ write_plist_and_bootstrap() {
   <key>EnvironmentVariables</key><dict>
     <key>ORG_RELAY_PORT</key><string>$PORT</string>
     <key>ORG_RELAY_DB</key><string>$BOX_DB</string>
-    <key>ORG_RELAY_NUDGE_HELPER</key><string>$DIR/nudge-deliver</string>
+    <key>ORG_RELAY_NUDGE_HELPER</key><string>$LIBEXEC/nudge-deliver</string>
     <key>PATH</key><string>$PATH</string>
     <key>HERDR_BIN_PATH</key><string>$HERDR_RESOLVED</string>
   </dict>
@@ -119,7 +124,9 @@ EOF
   # Hand the port over: stop any ad-hoc instance, then bootstrap. A bootout
   # can still be settling when the bootstrap lands (observed: "Load failed:
   # 5: Input/output error" with a clean plist), so retry once after a pause.
-  "$0" stop >/dev/null 2>&1 || true
+  # By path, not "$0": after `sh relay-ctl` that has no slash and is looked up
+  # on PATH.
+  sh "$DIR/relay-ctl" stop >/dev/null 2>&1 || true
   launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
   launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null \
     || { sleep 10; launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null; } \
@@ -139,13 +146,32 @@ verify_serving() {
   fi
   echo "org-relay: serving verified sha $got on :$PORT"
 }
+from_installed_copy() { [ "$DIR" -ef "$LIBEXEC" ]; }
+checkout_only() {
+  from_installed_copy || return 0
+  echo "org-relay: $1 does not run from the installed copy ($DIR/relay-ctl); run it from an up-to-date plugin checkout" >&2
+  exit 2
+}
+# The installed daemon and CLI run from these copies, so the checkout may move
+# or go. Temp name, then mv: a nudge or a send may be running the old file.
+# The names stay clear of the org-relay-* glob (retention, rollback).
+copy_scripts() {
+  from_installed_copy && return 0
+  mkdir -p "$LIBEXEC" || return 1
+  for f in nudge-deliver relay-ctl; do
+    tmp="$LIBEXEC/.$f.$$"
+    cp "$DIR/$f" "$tmp" && chmod +x "$tmp" && mv -f "$tmp" "$LIBEXEC/$f" \
+      || { rm -f "$tmp"; echo "org-relay: cannot copy $DIR/$f into $LIBEXEC" >&2; return 1; }
+  done
+}
 link_cli() {
-  mkdir -p "$CLI_DIR" 2>/dev/null || { echo "org-relay: cannot create $CLI_DIR; call $DIR/relay-ctl by its absolute path" >&2; return 1; }
-  ln -sfn "$DIR/relay-ctl" "$CLI_DIR/relay-ctl" || { echo "org-relay: cannot link $CLI_DIR/relay-ctl" >&2; return 1; }
-  echo "org-relay: relay-ctl linked at $CLI_DIR/relay-ctl -> $DIR/relay-ctl"
+  cli="$LIBEXEC/relay-ctl"
+  mkdir -p "$CLI_DIR" 2>/dev/null || { echo "org-relay: cannot create $CLI_DIR; call $cli by its absolute path" >&2; return 1; }
+  ln -sfn "$cli" "$CLI_DIR/relay-ctl" || { echo "org-relay: cannot link $CLI_DIR/relay-ctl" >&2; return 1; }
+  echo "org-relay: relay-ctl linked at $CLI_DIR/relay-ctl -> $cli"
   case ":$PATH:" in
     *":$CLI_DIR:"*) ;;
-    *) echo "org-relay: $CLI_DIR is not on PATH: add it, or call $DIR/relay-ctl by its absolute path" ;;
+    *) echo "org-relay: $CLI_DIR is not on PATH: add it, or call $cli by its absolute path" ;;
   esac
 }
 
@@ -157,6 +183,7 @@ case "${1:-status}" in
     ORG_RELAY_NUDGE_HELPER="${ORG_RELAY_NUDGE_HELPER:-$DIR/nudge-deliver}" ORG_RELAY_DB="${ORG_RELAY_DB:-$BOX_DB}" exec "$B"
     ;;
   install-daemon)
+    checkout_only install-daemon
     ensure_bin
     # Production gate: never install from a dirty crate tree. The binary bakes
     # its dirty flag at build time, so trust the BINARY's own attestation
@@ -181,7 +208,11 @@ case "${1:-status}" in
       fi
       echo "org-relay: non-repo install (consumer box): provenance unknown by design, proceeding." >&2
     fi
-    mkdir -p "$LIBEXEC"
+    # Before anything moves: the plist is about to name the copied helper. The
+    # link moves now too, so a failed verify cannot leave it on a checkout that
+    # is already gone.
+    copy_scripts || exit 1
+    link_cli || true
     SLOT="$LIBEXEC/org-relay-$VERSION+$SHA"
     cp "$BIN" "$SLOT.tmp" && mv "$SLOT.tmp" "$SLOT" && chmod +x "$SLOT"
     PREV=$(readlink "$CURRENT" 2>/dev/null || true)
@@ -196,7 +227,6 @@ case "${1:-status}" in
         rm -f "$old"
       done
       echo "org-relay: installed $(basename "$SLOT"), db=$BOX_DB"
-      link_cli || true
     else
       if [ -n "$PREV" ] && [ -x "$PREV" ]; then
         echo "org-relay: reverting current -> $(basename "$PREV")" >&2
@@ -359,10 +389,13 @@ case "${1:-status}" in
   status)
     if alive; then
       echo "org-relay: serving on :$PORT"
+      # The path roles fall back to: the installed copy outlives a checkout.
+      cli="$LIBEXEC/relay-ctl"
+      [ -x "$cli" ] || cli="$DIR/relay-ctl"
       if command -v relay-ctl >/dev/null 2>&1; then
-        echo "org-relay: cli $DIR/relay-ctl (on PATH as relay-ctl)"
+        echo "org-relay: cli $cli (on PATH as relay-ctl)"
       else
-        echo "org-relay: cli $DIR/relay-ctl (not on PATH: call it by this path, or run install-daemon to link it into $CLI_DIR)"
+        echo "org-relay: cli $cli (not on PATH: call it by this path, or run install-daemon from a plugin checkout to link it into $CLI_DIR)"
       fi
       # rmcp streamable HTTP needs an MCP handshake per session, so the CLI
       # reads the plain GET /status mirror (never guide-gated); it carries the
@@ -373,13 +406,29 @@ case "${1:-status}" in
         printf '%s' "$st" | jq -r '.build // {} | "org-relay: build \(.version // "?") sha \(.sha // "?")\(if .dirty then "-dirty" else "" end) built \(.built_at // "?") from \(.remote // "unknown remote (pre-1.5.0 build)") \(.source_dir // "")"' 2>/dev/null
       fi
       printf '%s\n' "$st"
+      # A daemon whose nudge helper is gone still answers /health and keeps
+      # queueing; say so, or nobody learns that recipients are never woken.
+      # Daemons since 1.11.5 report nudge.error; older ones a null helper.
+      if command -v jq >/dev/null 2>&1; then
+        dead=$(printf '%s' "$st" | jq -r 'if .nudge.enabled != true then empty
+          elif (.nudge.error | type) == "string" and .nudge.error != "" then .nudge.error | split("\n") | join(" ")
+          elif (.nudge | has("error") | not) and .nudge.helper == null then "the daemon has no helper (nudge.helper is null); run install-daemon from an up-to-date plugin checkout"
+          else empty end' 2>/dev/null)
+        if [ -n "$dead" ]; then
+          printf '%s\n' "org-relay: ERROR: nudges are not delivered: $dead" >&2
+          exit 1
+        fi
+      else
+        echo "org-relay: nudge state not checked (jq missing)"
+      fi
     else
       echo "org-relay: not running on :$PORT"; exit 1
     fi
     ;;
-  link-cli) link_cli ;;
+  link-cli) copy_scripts && link_cli ;;
   fetch)
     # Download + checksum-verify the pinned binary (no daemon touched).
+    checkout_only fetch
     ensure_bin
     "$BIN" --version
     ;;
