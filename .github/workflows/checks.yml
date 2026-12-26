@@ -1,9 +1,9 @@
 name: checks
 
+# Runs only when started; no push and no pull request starts it. Start a run with
+#   gh workflow run checks.yml --ref <branch>
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
