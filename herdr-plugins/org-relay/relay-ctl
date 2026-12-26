@@ -124,7 +124,9 @@ EOF
   # Hand the port over: stop any ad-hoc instance, then bootstrap. A bootout
   # can still be settling when the bootstrap lands (observed: "Load failed:
   # 5: Input/output error" with a clean plist), so retry once after a pause.
-  "$0" stop >/dev/null 2>&1 || true
+  # By path, not "$0": after `sh relay-ctl` that has no slash and is looked up
+  # on PATH.
+  sh "$DIR/relay-ctl" stop >/dev/null 2>&1 || true
   launchctl bootout "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || true
   launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null \
     || { sleep 10; launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null; } \
@@ -206,8 +208,11 @@ case "${1:-status}" in
       fi
       echo "org-relay: non-repo install (consumer box): provenance unknown by design, proceeding." >&2
     fi
-    # Before anything moves: the plist is about to name the copied helper.
+    # Before anything moves: the plist is about to name the copied helper. The
+    # link moves now too, so a failed verify cannot leave it on a checkout that
+    # is already gone.
     copy_scripts || exit 1
+    link_cli || true
     SLOT="$LIBEXEC/org-relay-$VERSION+$SHA"
     cp "$BIN" "$SLOT.tmp" && mv "$SLOT.tmp" "$SLOT" && chmod +x "$SLOT"
     PREV=$(readlink "$CURRENT" 2>/dev/null || true)
@@ -222,7 +227,6 @@ case "${1:-status}" in
         rm -f "$old"
       done
       echo "org-relay: installed $(basename "$SLOT"), db=$BOX_DB"
-      link_cli || true
     else
       if [ -n "$PREV" ] && [ -x "$PREV" ]; then
         echo "org-relay: reverting current -> $(basename "$PREV")" >&2
@@ -385,10 +389,13 @@ case "${1:-status}" in
   status)
     if alive; then
       echo "org-relay: serving on :$PORT"
+      # The path roles fall back to: the installed copy outlives a checkout.
+      cli="$LIBEXEC/relay-ctl"
+      [ -x "$cli" ] || cli="$DIR/relay-ctl"
       if command -v relay-ctl >/dev/null 2>&1; then
-        echo "org-relay: cli $DIR/relay-ctl (on PATH as relay-ctl)"
+        echo "org-relay: cli $cli (on PATH as relay-ctl)"
       else
-        echo "org-relay: cli $DIR/relay-ctl (not on PATH: call it by this path, or run install-daemon from a plugin checkout to link it into $CLI_DIR)"
+        echo "org-relay: cli $cli (not on PATH: call it by this path, or run install-daemon from a plugin checkout to link it into $CLI_DIR)"
       fi
       # rmcp streamable HTTP needs an MCP handshake per session, so the CLI
       # reads the plain GET /status mirror (never guide-gated); it carries the
@@ -405,10 +412,10 @@ case "${1:-status}" in
       if command -v jq >/dev/null 2>&1; then
         dead=$(printf '%s' "$st" | jq -r 'if .nudge.enabled != true then empty
           elif (.nudge.error | type) == "string" and .nudge.error != "" then .nudge.error | split("\n") | join(" ")
-          elif (.nudge | has("error") | not) and .nudge.helper == null then "the daemon has no helper (nudge.helper is null)"
+          elif (.nudge | has("error") | not) and .nudge.helper == null then "the daemon has no helper (nudge.helper is null); run install-daemon from an up-to-date plugin checkout"
           else empty end' 2>/dev/null)
         if [ -n "$dead" ]; then
-          printf '%s\n' "org-relay: ERROR: nudges are not delivered: $dead; run install-daemon from an up-to-date plugin checkout" >&2
+          printf '%s\n' "org-relay: ERROR: nudges are not delivered: $dead" >&2
           exit 1
         fi
       else

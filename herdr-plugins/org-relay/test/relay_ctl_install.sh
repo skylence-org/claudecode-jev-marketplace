@@ -48,7 +48,7 @@ case "$url" in
   *) exit 22 ;;
 esac
 EOF
-printf '#!/bin/sh\nexit 1\n' > "$T/stub/lsof"
+printf '#!/bin/sh\necho "$*" >> "$STATE/lsof.log"\nexit 1\n' > "$T/stub/lsof"
 printf '#!/bin/sh\nexit 0\n' > "$T/stub/sleep"
 PATH="$T/stub:/usr/bin:/bin"
 for s in launchctl lsof curl sleep; do
@@ -103,6 +103,22 @@ check "plist helper and CLI link point at the copies" points_at_copies
 check "no temp file left, and only the slot matches org-relay-*" \
   [ "$(ls -A "$L" | tr '\n' ' ')" = "current nudge-deliver org-relay-1.0.0+aaa relay-ctl " ]
 
+# the copies are moved into place, never written over, and always executable
+new_box; inst aaa
+ln "$L/relay-ctl" "$T/old-relay-ctl$N"; ln "$L/nudge-deliver" "$T/old-nudge$N"
+echo '# newer' >> "$CO/relay-ctl"; echo '# newer' >> "$CO/nudge-deliver"; inst aaa
+check "a reinstall leaves a running old relay-ctl its text" eval '! grep -q "^# newer" "$T/old-relay-ctl$N" && copied relay-ctl'
+check "and nudge-deliver its text" eval '! grep -q "^# newer" "$T/old-nudge$N" && copied nudge-deliver'
+new_box; chmod 644 "$CO/relay-ctl" "$CO/nudge-deliver"; inst aaa
+check "sources at mode 644 give an executable relay-ctl" test -x "$L/relay-ctl"
+check "and an executable nudge-deliver" test -x "$L/nudge-deliver"
+
+# the README form, a bare script name, still stops an ad-hoc daemon first
+new_box; rm -f "$STATE/lsof.log"
+run env ORG_RELAY_BIN="$T/bin-aaa" sh -c 'cd "$1" && "$2" relay-ctl install-daemon' sh "$CO" "$SH"
+check "sh relay-ctl install-daemon succeeds" [ "$RC" -eq 0 ]
+check "and reaches the stop" test -s "$STATE/lsof.log"
+
 # 2. the checkout goes; the command keeps working through the link
 new_box; inst aaa; inst bbb; rm -rf "$CO"
 run "$SH" "$CLI" status
@@ -148,12 +164,18 @@ new_box; echo aaa > "$STATE/serving"
 status_of() { printf '{"nudge":%s}' "$1" > "$STATE/status.json"; run "$SH" "$CO/relay-ctl" status; }
 one_error_line() { [ "$RC" -ne 0 ] && [ "$(grep -c . "$T/err")" -eq 1 ] && grep -qF -- "$1" "$T/err"; }
 quiet_ok() { [ "$RC" -eq 0 ] && [ -z "$ERR" ]; }
+run "$SH" "$CO/relay-ctl" status
+check "status with no copy prints the checkout's cli path" \
+  eval 'printf "%s" "$OUT" | grep -qF "org-relay: cli $CO/relay-ctl "'
 status_of '{"enabled":true,"helper":"/h","error":"helper exited 127"}'
 check "nudge.error set: one error line, non-zero" one_error_line "helper exited 127"
+check "and nothing is added to the daemon's text" \
+  [ "$ERR" = "org-relay: ERROR: nudges are not delivered: helper exited 127" ]
 status_of '{"enabled":true,"helper":"/h","error":"first\nsecond"}'
 check "a two-line nudge.error stays on one line" one_error_line "first second"
 status_of '{"enabled":true,"helper":null}'
 check "older daemon, helper null: one error line, non-zero" one_error_line "nudge.helper is null"
+check "and says what to run" one_error_line "run install-daemon from an up-to-date plugin checkout"
 status_of '{"enabled":true,"helper":"/h"}'
 check "older daemon with a helper: as before" quiet_ok
 status_of '{"enabled":true,"helper":null,"error":null}'
@@ -175,6 +197,12 @@ rm -rf "$CO"
 check "link and helper survive, checkout gone" nothing_dangles
 new_box; old_install; export FAIL_SHA=bbb; inst bbb; unset FAIL_SHA
 check "failed install over an old one: nothing dangles" nothing_dangles
+# the old checkout is already gone: the state this install is meant to repair
+new_box; old_install; rm -f "$L/current"; ln -s "$L/org-relay-1.0.0+aaa" "$L/current"
+rm "$CLI"; ln -s "$T/gone/relay-ctl" "$CLI"
+export FAIL_SHA=bbb; inst bbb; unset FAIL_SHA
+check "failed install, old checkout gone: exits 1" [ "$RC" -eq 1 ]
+check "and the link resolves to the copy" [ "$(readlink "$CLI")" = "$L/relay-ctl" -a -f "$CLI" ]
 new_box; export FAIL_SHA=aaa; inst aaa; unset FAIL_SHA; rm -rf "$CO"
 check "failed first install: the helper path exists" nothing_dangles
 new_box; inst aaa; before=$(snapshot); rm -f "$CO/nudge-deliver"; inst ccc

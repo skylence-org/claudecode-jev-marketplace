@@ -45,9 +45,10 @@ touching the daemon.
 **Nudge error:** `relay-ctl status` prints one `org-relay: ERROR: nudges are
 not delivered` line on stderr and exits 1 when nudges are on and the daemon
 reports `nudge.error` (1.11.5 and later), or an older daemon reports no helper.
-Messages still queue, but idle recipients are not woken. Run
-`install-daemon` from a checkout to fix the helper path. Without `jq`, status
-says the nudge state was not checked.
+Messages still queue, but idle recipients are not woken. The line carries the
+daemon's own `nudge.error` text; for an older daemon it says to run
+`install-daemon` from a checkout. Without `jq`, status says the nudge state was
+not checked.
 
 **Design (settled):** data plane = SQLite queue — ONE box-wide db for every
 org (`~/.config/herdr/org-relay/relay.db`, set as ORG_RELAY_DB by the launchd

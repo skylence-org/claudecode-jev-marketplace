@@ -37,7 +37,7 @@ OUT=$(RELAY_CTL_BIN_DIR="$T/bin" PATH="$T/bin:/usr/bin:/bin" sh "$CTL" link-cli 
 OUT=$(PATH="$T/stub:$T/bin:/usr/bin:/bin" ORG_RELAY_PORT=7468 sh "$T/bin/relay-ctl" status 2>&1); RC=$?
 if [ $RC -eq 0 ] && printf '%s' "$OUT" | grep -qF "org-relay: cli $COPY (on PATH as relay-ctl)"; then ok "run through the link, status resolves the copy's dir and prints the absolute cli path"; else bad "status via link" "rc=$RC out=$OUT"; fi
 OUT=$(PATH="$T/stub:/usr/bin:/bin" ORG_RELAY_PORT=7468 sh "$CTL" status 2>&1)
-if printf '%s' "$OUT" | grep -qF "org-relay: cli $CTL (not on PATH"; then ok "not on PATH: status says to call it by its absolute path"; else bad "status off path" "$OUT"; fi
+if printf '%s' "$OUT" | grep -qF "org-relay: cli $COPY (not on PATH"; then ok "not on PATH: status from the checkout names the copy by its absolute path"; else bad "status off path" "$OUT"; fi
 
 echo "relay-ctl link: $pass passed, $fail failed"
 [ "$fail" = 0 ]
